@@ -22,6 +22,8 @@ The schematic, the board, the case and the firmware were designed with an AI (Cl
 
 ## Hardware
 
+![Block diagram of the board: blocks, supply rails, buses and signals with their processor pins](Images/board/hardware_diagram.svg)
+
 | | |
 | --- | --- |
 | Microcontroller | Nordic nRF54L15 (QFN48), 2.4 GHz chip antenna with Nordic's reference matching network |
