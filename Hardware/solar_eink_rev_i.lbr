@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE eagle SYSTEM "eagle.dtd">
+<eagle version="7.7.0">
+<drawing>
+<settings><setting alwaysvectorfont="no"/><setting verticaltext="up"/></settings>
+<grid distance="0.1" unitdist="inch" unit="inch" style="lines" multiple="1" display="no" altdistance="0.01" altunitdist="inch" altunit="inch"/>
+<layers>
+<layer number="1" name="Top" color="4" fill="1" visible="yes" active="yes"/>
+<layer number="16" name="Bottom" color="1" fill="1" visible="yes" active="yes"/>
+<layer number="17" name="Pads" color="2" fill="1" visible="yes" active="yes"/>
+<layer number="18" name="Vias" color="2" fill="1" visible="yes" active="yes"/>
+<layer number="19" name="Unrouted" color="6" fill="1" visible="yes" active="yes"/>
+<layer number="20" name="Dimension" color="15" fill="1" visible="yes" active="yes"/>
+<layer number="21" name="tPlace" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="22" name="bPlace" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="23" name="tOrigins" color="15" fill="1" visible="yes" active="yes"/>
+<layer number="24" name="bOrigins" color="15" fill="1" visible="yes" active="yes"/>
+<layer number="25" name="tNames" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="26" name="bNames" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="27" name="tValues" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="28" name="bValues" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="29" name="tStop" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="30" name="bStop" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="31" name="tCream" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="32" name="bCream" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="33" name="tFinish" color="6" fill="1" visible="yes" active="yes"/>
+<layer number="34" name="bFinish" color="6" fill="1" visible="yes" active="yes"/>
+<layer number="35" name="tGlue" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="36" name="bGlue" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="37" name="tTest" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="38" name="bTest" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="39" name="tKeepout" color="4" fill="1" visible="yes" active="yes"/>
+<layer number="40" name="bKeepout" color="1" fill="1" visible="yes" active="yes"/>
+<layer number="41" name="tRestrict" color="4" fill="1" visible="yes" active="yes"/>
+<layer number="42" name="bRestrict" color="1" fill="1" visible="yes" active="yes"/>
+<layer number="43" name="vRestrict" color="2" fill="1" visible="yes" active="yes"/>
+<layer number="44" name="Drills" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="45" name="Holes" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="46" name="Milling" color="3" fill="1" visible="yes" active="yes"/>
+<layer number="47" name="Measures" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="48" name="Document" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="49" name="Reference" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="51" name="tDocu" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="52" name="bDocu" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="91" name="Nets" color="2" fill="1" visible="yes" active="yes"/>
+<layer number="92" name="Busses" color="1" fill="1" visible="yes" active="yes"/>
+<layer number="93" name="Pins" color="2" fill="1" visible="yes" active="yes"/>
+<layer number="94" name="Symbols" color="4" fill="1" visible="yes" active="yes"/>
+<layer number="95" name="Names" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="96" name="Values" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="97" name="Info" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="98" name="Guide" color="6" fill="1" visible="yes" active="yes"/>
+</layers>
+<library name="solar_eink_rev_i">
+<packages>
+<package name="SON8_RV-3028-C7">
+<description>Converted from KiCad footprint Package_SON:MicroCrystal_C7_SON-8_1.5x3.2mm_P0.9mm</description>
+<smd name="1" x="-0.65" y="1.35" dx="0.95" dy="0.65" layer="1" roundness="50"/>
+<smd name="2" x="-0.65" y="0.45" dx="0.95" dy="0.65" layer="1" roundness="50"/>
+<smd name="3" x="-0.65" y="-0.45" dx="0.95" dy="0.65" layer="1" roundness="50"/>
+<smd name="4" x="-0.65" y="-1.35" dx="0.95" dy="0.65" layer="1" roundness="50"/>
+<smd name="5" x="0.65" y="-1.35" dx="0.95" dy="0.65" layer="1" roundness="50"/>
+<smd name="6" x="0.65" y="-0.45" dx="0.95" dy="0.65" layer="1" roundness="50"/>
+<smd name="7" x="0.65" y="0.45" dx="0.95" dy="0.65" layer="1" roundness="50"/>
+<smd name="8" x="0.65" y="1.35" dx="0.95" dy="0.65" layer="1" roundness="50"/>
+<wire x1="-0.86" y1="1.935" x2="0.86" y2="1.935" width="0.127" layer="21"/>
+<wire x1="0.86" y1="-1.935" x2="-0.86" y2="-1.935" width="0.127" layer="21"/>
+<text x="0" y="1.95" size="0.8" layer="25" align="bottom-center">&gt;NAME</text>
+<text x="0" y="-1.95" size="0.8" layer="27" align="top-center">&gt;VALUE</text>
+</package>
+<package name="DFN4_1.5X1.5_SHT4X">
+<description>Converted from KiCad footprint Sensor_Humidity:Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad</description>
+<smd name="1" x="-0.7" y="0.4" dx="0.5" dy="0.3" layer="1"/>
+<smd name="2" x="-0.7" y="-0.4" dx="0.5" dy="0.3" layer="1"/>
+<smd name="3" x="0.7" y="-0.4" dx="0.5" dy="0.3" layer="1"/>
+<smd name="4" x="0.7" y="0.4" dx="0.5" dy="0.3" layer="1"/>
+<wire x1="-0.75" y1="0.86" x2="0.75" y2="0.86" width="0.127" layer="21"/>
+<wire x1="-0.75" y1="-0.86" x2="0.75" y2="-0.86" width="0.127" layer="21"/>
+<wire x1="-0.75" y1="0.375" x2="-0.375" y2="0.75" width="0.127" layer="51"/>
+<wire x1="-0.75" y1="-0.75" x2="-0.75" y2="0.375" width="0.127" layer="51"/>
+<wire x1="-0.375" y1="0.75" x2="0.75" y2="0.75" width="0.127" layer="51"/>
+<wire x1="0.75" y1="0.75" x2="0.75" y2="-0.75" width="0.127" layer="51"/>
+<wire x1="0.75" y1="-0.75" x2="-0.75" y2="-0.75" width="0.127" layer="51"/>
+<text x="0" y="1" size="0.8" layer="25" align="bottom-center">&gt;NAME</text>
+<text x="0" y="-1" size="0.8" layer="27" align="top-center">&gt;VALUE</text>
+</package>
+</packages>
+<symbols>
+<symbol name="RV-3032-C7">
+<wire x1="-10.16" y1="2.54" x2="10.16" y2="2.54" width="0.254" layer="94"/>
+<wire x1="10.16" y1="2.54" x2="10.16" y2="-17.78" width="0.254" layer="94"/>
+<wire x1="10.16" y1="-17.78" x2="-10.16" y2="-17.78" width="0.254" layer="94"/>
+<wire x1="-10.16" y1="-17.78" x2="-10.16" y2="2.54" width="0.254" layer="94"/>
+<text x="-10.16" y="3.302" size="1.778" layer="95">&gt;NAME</text>
+<text x="-10.16" y="-18.542" size="1.778" layer="96" align="top-left">&gt;VALUE</text>
+<pin name="VDD" x="-12.7" y="0" visible="both" length="short" direction="pas"/>
+<pin name="EVI" x="-12.7" y="-5.08" visible="both" length="short" direction="pas"/>
+<pin name="VSS" x="-12.7" y="-10.16" visible="both" length="short" direction="pas"/>
+<pin name="SCL" x="12.7" y="0" visible="both" length="short" direction="pas" rot="R180"/>
+<pin name="SDA" x="12.7" y="-2.54" visible="both" length="short" direction="pas" rot="R180"/>
+<pin name="INT" x="12.7" y="-7.62" visible="both" length="short" direction="pas" rot="R180"/>
+<pin name="CLKOUT" x="12.7" y="-10.16" visible="both" length="short" direction="pas" rot="R180"/>
+<pin name="VBACKUP" x="12.7" y="-15.24" visible="both" length="short" direction="pas" rot="R180"/>
+</symbol>
+<symbol name="SHT4X">
+<wire x1="-7.62" y1="2.54" x2="7.62" y2="2.54" width="0.254" layer="94"/>
+<wire x1="7.62" y1="2.54" x2="7.62" y2="-7.62" width="0.254" layer="94"/>
+<wire x1="7.62" y1="-7.62" x2="-7.62" y2="-7.62" width="0.254" layer="94"/>
+<wire x1="-7.62" y1="-7.62" x2="-7.62" y2="2.54" width="0.254" layer="94"/>
+<text x="-7.62" y="3.302" size="1.778" layer="95">&gt;NAME</text>
+<text x="-7.62" y="-8.382" size="1.778" layer="96" align="top-left">&gt;VALUE</text>
+<pin name="VDD" x="-10.16" y="0" visible="both" length="short" direction="pas"/>
+<pin name="VSS" x="-10.16" y="-5.08" visible="both" length="short" direction="pas"/>
+<pin name="SCL" x="10.16" y="0" visible="both" length="short" direction="pas" rot="R180"/>
+<pin name="SDA" x="10.16" y="-2.54" visible="both" length="short" direction="pas" rot="R180"/>
+</symbol>
+</symbols>
+<devicesets>
+<deviceset name="RV-3032-C7" prefix="U" uservalue="yes">
+<description>Micro Crystal RV-3032-C7 DTCXO real-time clock, I2C 0x51 (C7 package, same land pattern as RV-3028-C7, different pin order: 1 VBACKUP, 2 SDA, 3 INT, 4 EVI, 5 VSS, 6 VDD, 7 CLKOUT, 8 SCL)</description>
+<gates><gate name="G$1" symbol="RV-3032-C7" x="0" y="0"/></gates>
+<devices><device name="" package="SON8_RV-3028-C7">
+<connects>
+<connect gate="G$1" pin="VBACKUP" pad="1"/>
+<connect gate="G$1" pin="SDA" pad="2"/>
+<connect gate="G$1" pin="INT" pad="3"/>
+<connect gate="G$1" pin="EVI" pad="4"/>
+<connect gate="G$1" pin="VSS" pad="5"/>
+<connect gate="G$1" pin="VDD" pad="6"/>
+<connect gate="G$1" pin="CLKOUT" pad="7"/>
+<connect gate="G$1" pin="SCL" pad="8"/>
+</connects>
+<technologies><technology name="">
+</technology></technologies>
+</device></devices>
+</deviceset>
+<deviceset name="SHT4X" prefix="U" uservalue="yes">
+<description>Sensirion SHT4x humidity / temperature sensor, DFN-4 1.5x1.5 mm, I2C 0x44 (SHT41-AD1B). Die pad is not connected and must not be soldered: no copper under the sensor except the four pads.</description>
+<gates><gate name="G$1" symbol="SHT4X" x="0" y="0"/></gates>
+<devices><device name="" package="DFN4_1.5X1.5_SHT4X">
+<connects>
+<connect gate="G$1" pin="SDA" pad="1"/>
+<connect gate="G$1" pin="SCL" pad="2"/>
+<connect gate="G$1" pin="VDD" pad="3"/>
+<connect gate="G$1" pin="VSS" pad="4"/>
+</connects>
+<technologies><technology name="">
+</technology></technologies>
+</device></devices>
+</deviceset>
+</devicesets>
+</library>
+</drawing>
+</eagle>

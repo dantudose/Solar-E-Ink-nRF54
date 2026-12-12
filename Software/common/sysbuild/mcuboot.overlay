@@ -1,0 +1,2 @@
+/* MCUboot sees the same board as the application; BOOT (P0.02) low at reset enters serial recovery */
+#include "../dts/solar_eink_v2_common.dtsi"

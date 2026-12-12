@@ -1,0 +1,2 @@
+/* Solar E-Ink v2 (rev I) on top of the nRF54L15 DK board definition */
+#include "../dts/solar_eink_v2_common.dtsi"

@@ -1,0 +1,93 @@
+/* EU summer-time rule and Romanian date wording ported from LowPowerTemp-main (EuropeanTime.h, RomanianDate.h) */
+#include "timeutil.h"
+
+#include <stdio.h>
+
+static int32_t days_from_civil(int y, int m, int d)
+{
+	y -= m <= 2;
+	int era = (y >= 0 ? y : y - 399) / 400;
+	int yoe = y - era * 400;
+	int doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+	int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+
+	return era * 146097 + doe - 719468;
+}
+
+void civil_from_unix(uint32_t t, struct civil *c)
+{
+	int32_t days = (int32_t)(t / 86400U);
+	uint32_t rem = t % 86400U;
+	int32_t z = days + 719468;
+	int era = (z >= 0 ? z : z - 146096) / 146097;
+	int doe = z - era * 146097;
+	int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	int doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	int mp = (5 * doy + 2) / 153;
+
+	c->day = doy - (153 * mp + 2) / 5 + 1;
+	c->mon = mp < 10 ? mp + 3 : mp - 9;
+	c->year = yoe + era * 400 + (c->mon <= 2);
+	c->hour = rem / 3600;
+	c->min = (rem % 3600) / 60;
+	c->sec = rem % 60;
+	c->wday = (days + 4) % 7;               /* 1970-01-01 was a Thursday */
+	c->dst = false;
+}
+
+uint32_t unix_from_civil(int year, int mon, int day, int hour, int min, int sec)
+{
+	return (uint32_t)days_from_civil(year, mon, day) * 86400U + hour * 3600 + min * 60 + sec;
+}
+
+/* EU summer time runs from 01:00 UTC on the last Sunday in March to 01:00 UTC on the last Sunday in October */
+static bool eu_dst(const struct civil *utc)
+{
+	if (utc->mon < 3 || utc->mon > 10) {
+		return false;
+	}
+	if (utc->mon > 3 && utc->mon < 10) {
+		return true;
+	}
+	int last_sunday = 31 - ((utc->wday + 31 - utc->day) % 7);       /* both months have 31 days */
+	bool at_or_after = utc->day > last_sunday || (utc->day == last_sunday && utc->hour >= 1);
+
+	return utc->mon == 3 ? at_or_after : !at_or_after;
+}
+
+void local_from_utc(uint32_t t, int std_offset_h, struct civil *local)
+{
+	struct civil utc;
+
+	civil_from_unix(t, &utc);
+	bool dst = eu_dst(&utc);
+
+	civil_from_unix(t + (std_offset_h + (dst ? 1 : 0)) * 3600, local);
+	local->dst = dst;
+}
+
+static const char *const months[] = {
+	"Ian", "Feb", "Mar", "Apr", "Mai", "Iun", "Iul", "Aug", "Sep", "Oct", "Noi", "Dec" };
+
+const char *romanian_month(int mon)
+{
+	return months[(mon + 11) % 12];
+}
+
+int days_in_month(int year, int mon)
+{
+	static const uint8_t days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+
+	if (mon == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) {
+		return 29;
+	}
+	return days[(mon + 11) % 12];
+}
+
+void romanian_date(const struct civil *c, char *text, size_t size)
+{
+	static const char *const weekdays[] = {
+		"Duminic\x81", "Luni", "Mar\x80i", "Miercuri", "Joi", "Vineri", "S\x7Fmb\x81t\x81" };
+
+	snprintf(text, size, "%s, %02d %s", weekdays[c->wday % 7], c->day, romanian_month(c->mon));
+}
