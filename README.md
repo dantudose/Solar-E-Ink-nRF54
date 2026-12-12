@@ -9,7 +9,7 @@ A solar-powered e-paper desk clock with temperature and humidity. The board is s
 The schematic, the board, the case and the firmware were designed with an AI (Claude, in Claude Code) and reviewed, corrected and built by me. The story is told in two articles on [Signal & Noise](https://dantudose.github.io):
 
 - [I asked an AI to design my solar e-ink board](https://dantudose.github.io/articles/solar-e-ink-board-with-an-ai/): from a paragraph of requirements to the first routed board.
-- The second part covers ordering the boards, bring-up, the case and the firmware. It is listed on the [articles page](https://dantudose.github.io/articles/).
+- [The AI-designed solar e-ink board is now a clock on my desk](https://dantudose.github.io/articles/solar-e-ink-board-built/): the four-layer layout, ordering the boards, bring-up, the firmware and the case.
 
 ## What is where
 
