@@ -114,7 +114,7 @@ int days_in_month(int year, int mon)
 	return days[(mon + 11) % 12];
 }
 
-void date_text(int wday, int day, int mon, int lang, bool short_day, char *text, size_t size)
+const char *weekday_name(int wday, int lang, bool short_day)
 {
 	static const char *const weekdays[LANG_COUNT][2][7] = {
 		{ { "Duminic\x81", "Luni", "Mar\x80i", "Miercuri", "Joi", "Vineri", "S\x7Fmb\x81t\x81" },
@@ -123,8 +123,12 @@ void date_text(int wday, int day, int mon, int lang, bool short_day, char *text,
 		  { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" } },
 	};
 
-	lang = lang == LANG_EN ? LANG_EN : LANG_RO;
+	return weekdays[lang == LANG_EN ? LANG_EN : LANG_RO][short_day ? 1 : 0][((wday % 7) + 7) % 7];
+}
+
+void date_text(int wday, int day, int mon, int lang, bool short_day, char *text, size_t size)
+{
 	/* Romanian has a comma after the weekday, English has none: "Duminic\x81, 13 Dec", "Sunday 13 Dec" */
-	snprintf(text, size, lang == LANG_EN ? "%s %02d %s" : "%s, %02d %s", weekdays[lang][short_day ? 1 : 0][((wday % 7) + 7) % 7],
+	snprintf(text, size, lang == LANG_EN ? "%s %02d %s" : "%s, %02d %s", weekday_name(wday, lang, short_day),
 		 day, month_name(mon, lang));
 }

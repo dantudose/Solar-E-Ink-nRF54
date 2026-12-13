@@ -14,7 +14,7 @@
  *
  * The three buttons (in the case's top wall, above the screen) also wake the board. The first press
  * only shows what each button does: labels on the screen under the buttons. They go away again when
- * no button has been pressed for a while. From there: a details page, setup and a full refresh.
+ * no button has been pressed for a while. From there: a details page, setup and the graphs.
  * Setup shows a QR code: the phone opens a setup page that sends the time, the time zone and the
  * language over Bluetooth (phone.c); "Manual" opens the settings by hand instead (time, date, winter
  * timezone, language: Romanian or English). While the buttons are in use the board stays on.
@@ -38,6 +38,10 @@
  * battery-empty screen until the next minute, q switches the console output off and on again, so
  * the code runs as it does on battery, and "ship" / "off" switch off into ship mode).
  *
+ * Every five minutes the readings go into the history, a week of them kept in the FRAM (history.c),
+ * which the graphs screen draws: temperature, humidity or the battery, over 24 hours or 7 days.
+ * Console: H prints the end of the history, Hclear empties it, Hdemo fills it with a made-up week.
+ *
  * The radio sends the readings at every minute update as a BTHome broadcast (bthome.c) while the
  * display refreshes, if that is switched on in the settings (off out of the box), and runs the setup
  * service while phone setup is open (phone.c).
@@ -53,6 +57,8 @@
 #include "ble.h"
 #include "bthome.h"
 #include "epd.h"
+#include "history.h"
+#include "history_demo.h"
 #include "phone.h"
 #include "rtc.h"
 #include "sht41.h"
@@ -85,6 +91,7 @@
 /* How long the button labels, and each menu screen, stay without a press */
 #define LABEL_TIMEOUT_MS      8000
 #define DETAILS_TIMEOUT_MS    20000
+#define GRAPH_TIMEOUT_MS      30000
 #define SETTINGS_TIMEOUT_MS   30000
 #define SETUP_TIMEOUT_MS      180000    /* phone setup, on USB; while a phone is connected it does not run out */
 /* On battery the wake timer cuts the power 60 s after the wake whatever the firmware does (TPL5111
@@ -94,6 +101,8 @@
 #define REPEAT_AFTER_MS       700       /* a held + or - keeps stepping after this */
 
 static uint8_t frame_new[EPD_BYTES], frame_old[EPD_BYTES];
+static struct history_entry hist[HISTORY_CAPACITY];    /* the history, read for the graphs */
+static int hist_n;
 static struct ui_state st;
 static bool verbose;            /* console output only while USB is present */
 static bool quiet;              /* bench: no console output although USB is present, as on battery */
@@ -363,6 +372,45 @@ static void read_inputs(void)
 			st.rh_max = MAX(st.rh_max, rh);
 		}
 	}
+
+	/* every five minutes an entry in the history, while the clock has the time */
+	if (in.time_ok && demo_offset_s == 0) {
+		struct history_entry e = {
+			.t = in.utc,
+			.temp_c10 = in.sensor_ok ? (int16_t)CLAMP(tenths(in.temp_milli), -400, 850) : HISTORY_NO_TEMP,
+			.rh_c10 = in.sensor_ok ? (int16_t)((CLAMP(in.rh_milli, 0, 100000) + 50) / 100) : HISTORY_NO_RH,
+			.mv = in.mv_ok ? (int16_t)CLAMP(in.mv, 1, 32767) : HISTORY_NO_MV,
+			.flags = (in.usb ? HISTORY_F_USB : 0) | (st.low_battery ? HISTORY_F_STOPPED : 0),
+		};
+		int err = history_add(&e);
+
+		if (err < 0) {
+			LOG("history: FRAM error %d\n", err);
+		} else if (err > 0) {
+			LOG("history: entry stored\n");
+		}
+	}
+}
+
+/* Set the clock. If it had the time before, the history moves by the same correction, so that each
+ * entry keeps the time it had on the clock face. (A clock that had lost the time stored no entries
+ * meanwhile.)
+ */
+static int clock_set(uint32_t utc, bool had_time)
+{
+	uint32_t before;
+	bool lost;
+	bool shift = had_time && rtc_get_unix(&before, &lost) == 0 && !lost;
+	int err = rtc_set_unix(utc);
+
+	if (err == 0 && shift) {
+		int herr = history_shift((int32_t)(utc - before));
+
+		if (herr) {
+			LOG("history: FRAM error %d\n", herr);
+		}
+	}
+	return err;
 }
 
 static void draw_face(void)
@@ -527,13 +575,26 @@ static bool arm_next_minute(void)
 
 /* ---------------------------------------------------------------- buttons */
 
-enum screen { SCR_FACE, SCR_DETAILS, SCR_SETTINGS, SCR_SETUP, SCR_OFF };
+enum screen { SCR_FACE, SCR_DETAILS, SCR_SETTINGS, SCR_SETUP, SCR_OFF, SCR_GRAPH };
+
+static int graph_kind;          /* UI_GRAPH_...: what the graphs screen shows */
+static bool graph_week;         /* over the last 7 days; otherwise the last 24 hours */
 
 static void draw_screen(enum screen scr, const struct ui_settings *set)
 {
 	if (scr == SCR_FACE) {
 		draw_face();
-		ui_draw_labels(frame_new, UI_LABEL_INFO, UI_LABEL_SETTINGS, UI_LABEL_CLEAN);
+		ui_draw_labels(frame_new, UI_LABEL_INFO, UI_LABEL_SETTINGS, UI_LABEL_GRAPHS);
+	} else if (scr == SCR_GRAPH) {
+		/* the middle button names the graph it leads to */
+		static const enum ui_label next[UI_GRAPH_COUNT] = { UI_LABEL_RH, UI_LABEL_BATTERY, UI_LABEL_TEMP };
+		struct ui_graph g = {
+			.kind = graph_kind, .now = in.utc, .span_s = graph_week ? 7 * 86400U : 86400U,
+			.tz_std_hours = st.tz_std_hours, .dst_rule = st.dst_rule, .e = hist, .n = hist_n,
+		};
+
+		ui_draw_graph(frame_new, &g);
+		ui_draw_labels(frame_new, graph_week ? UI_LABEL_DAY : UI_LABEL_WEEK, next[graph_kind], UI_LABEL_OK);
 	} else if (scr == SCR_DETAILS) {
 		struct civil built;
 		struct ui_details d = {
@@ -654,7 +715,7 @@ static void settings_apply(const struct ui_settings *s)
 	/* Not inside LOG(): its arguments are evaluated only while the console is on, so on battery the
 	 * clock was never written (the timezone above was).
 	 */
-	int err = rtc_set_unix(utc);
+	int err = clock_set(utc, in.time_ok);
 
 	LOG(err == 0 ? "buttons: clock set to %u, winter timezone UTC%+d\n" :
 	    "buttons: could not set the clock (%u, UTC%+d)\n", utc, s->zone);
@@ -673,7 +734,7 @@ static void phone_apply(const struct phone_setup *p)
 	st.time_unset = 0;
 	state_save(&st);
 	ui_set_language(st.lang);
-	int err = rtc_set_unix(p->utc);
+	int err = clock_set(p->utc, in.time_ok);
 
 	LOG(err == 0 ? "phone: clock set to %u, standard time UTC%+d, summer-time rule %u, language %u, BTHome %d\n" :
 	    "phone: could not set the clock (%u, UTC%+d, rule %u, language %u, BTHome %d)\n", p->utc, p->std_offset_h,
@@ -747,6 +808,7 @@ static void ship_enter(bool factory)
 		st.time_unset = 1;
 		st.setup_boots = STATE_SETUP_BOOTS_NEW;
 		st.range_day = 0;
+		history_clear();                /* a new owner starts with an empty history */
 		ui_set_language(st.lang);
 	}
 	rtc_alarm_off();
@@ -785,8 +847,8 @@ static void ship_enter(bool factory)
 }
 
 /* A button has been pressed. That press only brings up the labels; the next ones do what the labels
- * say. Ends when no button has been pressed for a while, after "Curăță", or when the settings are
- * saved; the clock face is then drawn again, without the labels, ready for the power to go.
+ * say. Ends when no button has been pressed for a while, or when the settings are saved; the clock
+ * face is then drawn again, without the labels, ready for the power to go.
  */
 static void session(enum screen start)
 {
@@ -855,8 +917,14 @@ static void session(enum screen start)
 
 					LOG(err ? "phone setup: Bluetooth error %d\n" : "buttons: phone setup, advertising\n", err);
 				} else {
-					done = true;
-					LOG("buttons: full refresh\n");
+					/* the graphs: temperature over the last 24 hours first */
+					scr = SCR_GRAPH;
+					clean = true;
+					graph_kind = UI_GRAPH_TEMP;
+					graph_week = false;
+					hist_n = history_read(hist, HISTORY_CAPACITY);
+					LOG("buttons: graphs, %d entries in the history\n", hist_n);
+					hist_n = MAX(hist_n, 0);
 				}
 			} else if (scr == SCR_DETAILS) {
 				if (pressed & BIT(0)) {
@@ -871,6 +939,16 @@ static void session(enum screen start)
 				} else if (pressed & BIT(2)) {
 					scr = SCR_DETAILS;      /* Cancel */
 				}
+			} else if (scr == SCR_GRAPH) {
+				if (pressed & BIT(0)) {
+					graph_week = !graph_week;
+				} else if (pressed & BIT(1)) {
+					graph_kind = (graph_kind + 1) % UI_GRAPH_COUNT;
+				} else {
+					scr = SCR_FACE;         /* OK */
+				}
+				/* a new graph needs the full refresh: a quick one would leave the old curve as a ghost */
+				clean = scr == SCR_GRAPH;
 			} else if (scr == SCR_SETUP) {
 				if (pressed & BIT(0)) {         /* Manual: the settings by hand */
 					phone_stop();
@@ -911,7 +989,13 @@ static void session(enum screen start)
 				break;
 			}
 		}
+		if (scr == SCR_GRAPH && !board_usb_present() && now >= BATTERY_SESSION_END_MS) {
+			/* on battery: back to the clock before the wake timer cuts the power */
+			LOG("graphs: the wake timer's minute is nearly over\n");
+			break;
+		}
 		if (now - last_input >= (scr == SCR_FACE ? LABEL_TIMEOUT_MS :
+					 scr == SCR_GRAPH ? GRAPH_TIMEOUT_MS :
 					 scr == SCR_DETAILS || scr == SCR_OFF ? DETAILS_TIMEOUT_MS :
 					 scr == SCR_SETUP ? SETUP_TIMEOUT_MS : SETTINGS_TIMEOUT_MS)) {
 			LOG("buttons: no press, back to the clock\n");
@@ -940,6 +1024,59 @@ static void session(enum screen start)
 
 /* ---------------------------------------------------------------- USB: stay awake */
 
+/* H: how much the history holds and its last entries; Hclear empties it; Hdemo replaces it with a
+ * made-up week up to now, to look at the graphs on the bench (Hclear afterwards).
+ */
+static void history_console(const char *arg)
+{
+	if (strcmp(arg, "clear") == 0) {
+		printk("history cleared (%d)\n", history_clear());
+		return;
+	}
+	if (strcmp(arg, "demo") == 0) {
+		read_inputs();
+		if (!in.time_ok) {
+			printk("set the clock first\n");
+			return;
+		}
+		int n = history_demo(in.utc - HISTORY_INTERVAL_S, st.tz_std_hours, st.dst_rule, hist, HISTORY_CAPACITY);
+		int err = history_clear();
+
+		for (int i = 0; i < n && err >= 0; i++) {
+			err = history_add(&hist[i]);
+		}
+		printk("history: %d made-up entries%s; Hclear removes them\n", n, err < 0 ? " (FRAM error)" : "");
+	}
+	int n = history_read(hist, HISTORY_CAPACITY);
+
+	if (n <= 0) {
+		printk(n < 0 ? "history: FRAM error %d\n" : "history: empty\n", n);
+		return;
+	}
+	printk("history: %d of %d entries, %u.%u days, from %u to %u (UTC)\n", n, HISTORY_CAPACITY,
+	       (hist[n - 1].t - hist[0].t) / 86400U, (hist[n - 1].t - hist[0].t) % 86400U * 10U / 86400U,
+	       hist[0].t, hist[n - 1].t);
+	for (int i = MAX(n - 6, 0); i < n; i++) {
+		const struct history_entry *e = &hist[i];
+		char temp[16] = "--", rh[16] = "--", mv[16] = "--";
+		int t10 = e->temp_c10 < 0 ? -e->temp_c10 : e->temp_c10;
+		struct civil lt;
+
+		local_from_utc(e->t, st.tz_std_hours, st.dst_rule, &lt);
+		if (e->temp_c10 != HISTORY_NO_TEMP) {
+			snprintk(temp, sizeof(temp), "%s%d.%d", e->temp_c10 < 0 ? "-" : "", t10 / 10, t10 % 10);
+		}
+		if (e->rh_c10 != HISTORY_NO_RH) {
+			snprintk(rh, sizeof(rh), "%d.%d", e->rh_c10 / 10, e->rh_c10 % 10);
+		}
+		if (e->mv != HISTORY_NO_MV) {
+			snprintk(mv, sizeof(mv), "%d", e->mv);
+		}
+		printk("  %02d.%02d %02d:%02d  %s C  %s %%  %s mV%s%s\n", lt.day, lt.mon, lt.hour, lt.min, temp, rh, mv,
+		       (e->flags & HISTORY_F_USB) ? "  USB" : "", (e->flags & HISTORY_F_STOPPED) ? "  stopped" : "");
+	}
+}
+
 static uint32_t number(const char *p)
 {
 	uint32_t v = 0;
@@ -967,8 +1104,11 @@ static void usb_idle(enum present_mode *mode)
 		while ((line = console_line()) != NULL) {
 			if (line[0] == 'T' && line[1] >= '0' && line[1] <= '9') {
 				uint32_t t = number(&line[1]);
+				uint32_t now;
+				bool lost = true;
 
-				int err = rtc_set_unix(t);
+				(void)rtc_get_unix(&now, &lost);
+				int err = clock_set(t, !lost && !st.time_unset);
 
 				if (err == 0 && st.time_unset) {
 					st.time_unset = 0;
@@ -1000,6 +1140,9 @@ static void usb_idle(enum present_mode *mode)
 				quiet = !quiet;
 				verbose = usb && !quiet;
 				printk("console output %s\n", quiet ? "off (as on battery)" : "on");
+			}
+			if (line[0] == 'H') {
+				history_console(&line[1]);
 			}
 			if (line[0] == 'E') {
 				/* bench: the battery-empty screen, until the next minute brings the clock back */
@@ -1146,6 +1289,13 @@ int main(void)
 		int32_t mv;
 
 		if (!usb && board_vbat_mv(&mv) == 0 && mv < BATTERY_RECOVERED_MV) {
+			uint32_t now;
+			bool lost;
+
+			/* the history goes on, every five minutes: it shows the battery recover */
+			if (rtc_get_unix(&now, &lost) == 0 && !lost && history_due(now)) {
+				read_inputs();
+			}
 			board_power_down();     /* does not return on battery */
 		}
 		st.low_battery = 0;

@@ -7,9 +7,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/toolchain.h>
+#include "fram_map.h"
 
-#define STATE_FRAME_AT  0x0000U         /* 15000 bytes */
-#define STATE_AT        0x3B00U         /* the record below; 0x6000 and up belongs to the bring-up test */
+#define STATE_FRAME_AT  FRAM_FRAME_AT   /* 15000 bytes */
+#define STATE_AT        FRAM_STATE_AT   /* the record below */
 
 #define STATE_F_VALID   0x01            /* the stored frame is what the panel shows */
 #define STATE_F_PENDING 0x02            /* a display update was started and not confirmed */

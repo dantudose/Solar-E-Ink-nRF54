@@ -70,17 +70,19 @@ static const char *ro(const char *utf8)
 /* Every word on the screens, in both languages. The fonts have no î, ș or accented capitals, so the
  * Romanian wording is chosen to do without them.
  */
-enum { T_NOT_SET, T_INFO, T_SETTINGS_BUTTON, T_CLEAN, T_OK, T_DONE,
+enum { T_NOT_SET, T_INFO, T_SETTINGS_BUTTON, T_GRAPHS, T_OK, T_DONE,
        T_DETAILS, T_BATTERY, T_TEMP_TODAY, T_RH_TODAY, T_FIRMWARE,
        T_SETTINGS, T_TIME, T_DATE, T_ZONE, T_WINTER, T_LANGUAGE, T_HINT_NEXT, T_HINT_SAVE,
        T_EMPTY, T_EMPTY_HINT_1, T_EMPTY_HINT_2, T_STOPPED_AT,
        T_MANUAL, T_SETUP_1, T_SETUP_2, T_SETUP_3, T_CODE, T_NO_PHONE_1, T_NO_PHONE_2, T_NO_PHONE_3,
        T_OFF, T_CANCEL, T_OFF_QUESTION, T_OFF_TITLE, T_OFF_KEEPS, T_OFF_HINT_1, T_OFF_HINT_2, T_WELCOME_HINT,
-       T_BLUETOOTH, T_SWITCHED_OFF, T_SWITCHED_ON, T_COUNT };
+       T_BLUETOOTH, T_SWITCHED_OFF, T_SWITCHED_ON,
+       T_DAY, T_WEEK, T_TEMP_SHORT, T_RH_SHORT, T_TEMPERATURE, T_HUMIDITY, T_LAST_DAY, T_LAST_WEEK,
+       T_NO_DATA, T_NO_DATA_HINT, T_COUNT };
 
 static const char *const texts[LANG_COUNT][T_COUNT] = {
 	[LANG_RO] = {
-		"Ora nu este setată", "Info", "Setări", "Curăță", "OK", "Gata",
+		"Ora nu este setată", "Info", "Setări", "Grafice", "OK", "Gata",
 		"Detalii", "Baterie", "Temp. azi", "Umid. azi", "Firmware",
 		"Setări", "Ora", "Data", "Fus orar", "iarna", "Limba", "OK trece la câmpul următor", "Gata salvează",
 		"Baterie descărcată", "Puneți ceasul la lumină", "sau conectați un cablu USB.", "Oprit la",
@@ -88,9 +90,11 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"Oprire", "Anulare", "Opriți ceasul?", "Ceas oprit", "Ora rămâne setată.", "Apăsați orice buton ca să", "porniți ceasul.",
 		"Apoi setați-l cu telefonul.",
 		"Bluetooth", "Oprit", "Pornit",
+		"24 h", "7 zile", "Temp.", "Umid.", "Temperatură", "Umiditate", "ultimele 24 de ore", "ultimele 7 zile",
+		"Fără date", "O citire la fiecare 5 minute",
 	},
 	[LANG_EN] = {
-		"Time is not set", "Info", "Setup", "Clean", "OK", "Done",
+		"Time is not set", "Info", "Setup", "Graphs", "OK", "Done",
 		"Details", "Battery", "Temp. today", "Humid. today", "Firmware",
 		"Settings", "Time", "Date", "Time zone", "winter", "Language", "OK moves to the next field", "Done saves",
 		"Battery empty", "Put the clock in the light", "or connect a USB cable.", "Stopped at",
@@ -98,6 +102,8 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"Off", "Cancel", "Switch it off?", "Clock off", "It keeps the time.", "Press any button to", "switch it on.",
 		"Then set it up with your phone.",
 		"Bluetooth", "Off", "On",
+		"24 h", "7 days", "Temp.", "Humid.", "Temperature", "Humidity", "last 24 hours", "last 7 days",
+		"No readings", "One reading every 5 minutes",
 	},
 };
 static const char *const language_name[LANG_COUNT] = { "Română", "English" };  /* each in its own language */
@@ -296,8 +302,10 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d)
 void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum ui_label btn2)
 {
 	static const int word[] = { [UI_LABEL_INFO] = T_INFO, [UI_LABEL_SETTINGS] = T_SETTINGS_BUTTON,
-				    [UI_LABEL_CLEAN] = T_CLEAN, [UI_LABEL_OK] = T_OK, [UI_LABEL_DONE] = T_DONE,
-				    [UI_LABEL_MANUAL] = T_MANUAL, [UI_LABEL_OFF] = T_OFF, [UI_LABEL_CANCEL] = T_CANCEL };
+				    [UI_LABEL_GRAPHS] = T_GRAPHS, [UI_LABEL_OK] = T_OK, [UI_LABEL_DONE] = T_DONE,
+				    [UI_LABEL_MANUAL] = T_MANUAL, [UI_LABEL_OFF] = T_OFF, [UI_LABEL_CANCEL] = T_CANCEL,
+				    [UI_LABEL_DAY] = T_DAY, [UI_LABEL_WEEK] = T_WEEK, [UI_LABEL_TEMP] = T_TEMP_SHORT,
+				    [UI_LABEL_RH] = T_RH_SHORT, [UI_LABEL_BATTERY] = T_BATTERY };
 	const enum ui_label label[3] = { btn0, btn1, btn2 };
 
 	gfx_target(frame);
@@ -566,6 +574,330 @@ void ui_draw_off(uint8_t *frame, enum ui_off kind)
 		centered(T(T_OFF_HINT_1), 250);
 		centered(T(T_OFF_HINT_2), 272);
 	}
+}
+
+/* ---------------------------------------------------------------- graphs */
+
+#define GRAPH_RIGHT     (EPD_W - 2)     /* the plot area: to the right edge (the line is two pixels wide), */
+#define SCALE_GAP       5               /*   from just right of the scale's widest number */
+#define GRAPH_TOP       84
+#define GRAPH_BOTTOM    266
+#define GRAPH_TITLE     64              /* baselines: the title, the two lines right of it, the times; */
+#define GRAPH_SPAN      49              /*   the button labels take the rows above 34 */
+#define GRAPH_RANGE     69
+#define GRAPH_TIME      290
+
+static void dotted_hline(int x0, int x1, int y)
+{
+	for (int x = x0; x <= x1; x += 3) {
+		gfx_pixel(x, y);
+	}
+}
+
+static void dotted_vline(int x, int y0, int y1)
+{
+	for (int y = y0; y <= y1; y += 3) {
+		gfx_pixel(x, y);
+	}
+}
+
+/* Every other pixel of every other row: a light gray */
+static void shade(int x0, int y0, int x1, int y1)
+{
+	for (int y = y0 + (y0 & 1); y <= y1; y += 2) {
+		for (int x = x0 + (x0 & 1); x <= x1; x += 2) {
+			gfx_pixel(x, y);
+		}
+	}
+}
+
+/* A line two pixels wide */
+static void thick_line(int x0, int y0, int x1, int y1)
+{
+	for (int dx = 0; dx < 2; dx++) {
+		for (int dy = 0; dy < 2; dy++) {
+			gfx_line(x0 + dx, y0 + dy, x1 + dx, y1 + dy);
+		}
+	}
+}
+
+/* The reading a graph shows; false where the entry has none */
+static bool graph_value(int kind, const struct history_entry *e, int32_t *v)
+{
+	switch (kind) {
+	case UI_GRAPH_TEMP:
+		*v = e->temp_c10;
+		return e->temp_c10 != HISTORY_NO_TEMP;
+	case UI_GRAPH_RH:
+		*v = e->rh_c10;
+		return e->rh_c10 >= 0;
+	default:
+		*v = e->mv;
+		return e->mv > 0;
+	}
+}
+
+static int32_t floor_div(int32_t a, int32_t b)
+{
+	return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
+
+/* A value in the graph's unit: tenths of a degree or percent, or millivolts */
+static void graph_text(int kind, int32_t v, bool fine, char *text, size_t size)
+{
+	if (kind == UI_GRAPH_BATTERY) {
+		int32_t r = fine ? (v + 5) / 10 : (v + 50) / 100;       /* hundredths or tenths of a volt */
+
+		snprintf(text, size, fine ? "%d.%02d" : "%d.%d", (int)(r / (fine ? 100 : 10)), (int)(r % (fine ? 100 : 10)));
+	} else if (fine) {
+		format_tenths(v * 100, text, size);
+	} else {
+		snprintf(text, size, "%d", (int)(v / 10));
+	}
+}
+
+/* The unit after a number in the 9 pt font: a small degree ring and C, %, or V. Returns the width;
+ * draws only if draw is set.
+ */
+static int unit_after(int kind, int x, int baseline, bool draw)
+{
+	const char *unit = kind == UI_GRAPH_TEMP ? "C" : kind == UI_GRAPH_RH ? "%" : " V";
+	int ring = kind == UI_GRAPH_TEMP ? 7 : 0;
+
+	if (draw) {
+		if (ring) {
+			gfx_circle(x + 3, baseline - 11, 2);
+		}
+		gfx_cursor(x + ring, baseline);
+		gfx_print(unit);
+	}
+	return ring + gfx_text_width(unit);
+}
+
+/* text and its unit, right-aligned at `right` */
+static void value_with_unit(int kind, const char *text, int right, int baseline)
+{
+	int x = right - gfx_text_width(text) - unit_after(kind, 0, 0, false);
+
+	gfx_cursor(x, baseline);
+	gfx_print(text);
+	unit_after(kind, gfx_cursor_x(), baseline, true);
+}
+
+static int graph_left;          /* left edge of the plot area, right of the scale */
+
+static int graph_x(const struct ui_graph *g, uint32_t t)
+{
+	uint32_t t0 = g->now - g->span_s;
+
+	return graph_left + (int)((uint64_t)(t - t0) * (GRAPH_RIGHT - graph_left) / g->span_s);
+}
+
+/* Under the graph: local hours (every six) over a day, weekdays over a week; with `lines`, a dotted
+ * line up from each six hours or midnight
+ */
+static void time_axis(const struct ui_graph *g, bool lines)
+{
+	uint32_t t0 = g->now - g->span_s;
+	bool week = g->span_s > 2 * 86400U;
+	int prev_x = graph_left, prev_wday = -1;
+	char text[8];
+
+	gfx_font(&Roboto_Regular9pt_ro);
+	for (uint32_t t = (t0 / 3600U + 1) * 3600U; ; t += 3600U) {
+		bool end = t > g->now;
+		struct civil lt;
+		int x = end ? GRAPH_RIGHT : graph_x(g, t);
+
+		local_from_utc(end ? g->now : t, g->tz_std_hours, g->dst_rule, &lt);
+		if (!week && !end && lt.hour % 6 == 0) {
+			int w;
+
+			snprintf(text, sizeof(text), "%02d:00", lt.hour);
+			w = gfx_text_width(text);
+			if (lines) {
+				dotted_vline(x, GRAPH_TOP, GRAPH_BOTTOM);
+			}
+			if (x - w / 2 >= 1 && x + w / 2 <= EPD_W - 2) {
+				centered_at(text, x, GRAPH_TIME);
+			}
+		}
+		if (week && (end || lt.hour == 0)) {
+			/* the day that ends here, written between its midnights if there is room */
+			int wday = end ? lt.wday : (lt.wday + 6) % 7;
+			const char *name = weekday_name(wday, lang, true);
+
+			if (x - prev_x >= gfx_text_width(name) + 6 && wday != prev_wday) {
+				centered_at(name, (prev_x + x) / 2, GRAPH_TIME);
+			}
+			if (!end && lines) {
+				dotted_vline(x, GRAPH_TOP, GRAPH_BOTTOM);
+			}
+			prev_x = x;
+			prev_wday = wday;
+		}
+		if (end) {
+			break;
+		}
+	}
+}
+
+/* A scale number with its unit: whole degrees, whole percent, or volts */
+static void scale_text(int kind, int32_t tick, int32_t step, char *text, size_t size)
+{
+	graph_text(kind, tick, kind == UI_GRAPH_BATTERY && step < 100, text, size);
+	if (kind == UI_GRAPH_RH) {
+		strcat(text, "%");
+	}
+}
+
+static int scale_width(int kind, const char *text)
+{
+	return gfx_text_width(text) + (kind == UI_GRAPH_TEMP ? 7 : 0);         /* the degree ring */
+}
+
+void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
+{
+	static const int titles[UI_GRAPH_COUNT] = { T_TEMPERATURE, T_HUMIDITY, T_BATTERY };
+	/* scale steps that may be used, smallest first: tenths of a degree or percent, millivolts */
+	static const int32_t steps[UI_GRAPH_COUNT][5] = {
+		{ 10, 20, 50, 100, 200 }, { 10, 20, 50, 100, 200 }, { 50, 100, 200, 500, 1000 },
+	};
+	int kind = CLAMP(g->kind, 0, UI_GRAPH_COUNT - 1);
+	uint32_t t0 = g->now - g->span_s;
+	int32_t vmin = INT32_MAX, vmax = INT32_MIN, v;
+	int first = g->n;               /* the first entry inside the graph */
+	bool usb = false;
+	char text[32], low[12], high[12];
+
+	gfx_target(frame);
+	gfx_clear();
+	gfx_font(&Roboto_Regular17pt_ro);
+	gfx_cursor(MARGIN, GRAPH_TITLE);
+	gfx_print(T(titles[kind]));
+	int title_end = gfx_cursor_x();
+
+	for (int i = g->n - 1; i >= 0 && g->e[i].t >= t0; i--) {
+		first = i;
+		if (g->e[i].t <= g->now && graph_value(kind, &g->e[i], &v)) {
+			vmin = MIN(vmin, v);
+			vmax = MAX(vmax, v);
+			usb |= (g->e[i].flags & HISTORY_F_USB) != 0;
+		}
+	}
+	gfx_font(&Roboto_Regular9pt_ro);
+	value(T(g->span_s > 2 * 86400U ? T_LAST_WEEK : T_LAST_DAY), GRAPH_SPAN);
+
+	if (vmin > vmax) {
+		graph_left = 0;
+		time_axis(g, false);
+		gfx_hline(graph_left, GRAPH_BOTTOM, GRAPH_RIGHT - graph_left + 1);
+		gfx_font(&Roboto_Regular17pt_ro);
+		centered_at(T(T_NO_DATA), (graph_left + GRAPH_RIGHT) / 2, (GRAPH_TOP + GRAPH_BOTTOM) / 2);
+		gfx_font(&Roboto_Regular9pt_ro);
+		centered_at(T(T_NO_DATA_HINT), (graph_left + GRAPH_RIGHT) / 2, (GRAPH_TOP + GRAPH_BOTTOM) / 2 + 28);
+		return;
+	}
+
+	/* lowest and highest reading in the graph */
+	bool fine = kind != UI_GRAPH_RH;
+	graph_text(kind, kind == UI_GRAPH_RH ? (vmin + 5) / 10 * 10 : vmin, fine, low, sizeof(low));
+	graph_text(kind, kind == UI_GRAPH_RH ? (vmax + 5) / 10 * 10 : vmax, fine, high, sizeof(high));
+	snprintf(text, sizeof(text), "%s ... %s", low, high);
+	value_with_unit(kind, text, EPD_W - MARGIN, GRAPH_RANGE);
+
+	/* the scale: the smallest step that spans the readings in at most four, and at least two */
+	int32_t step = 0, lo = 0, hi = 0;
+
+	for (size_t i = 0; i < ARRAY_SIZE(steps[0]); i++) {
+		step = steps[kind][i];
+		lo = floor_div(vmin, step) * step;
+		hi = -floor_div(-vmax, step) * step;
+		if ((hi - lo) / step <= 4) {
+			break;
+		}
+	}
+	if (hi == lo) {
+		lo -= step;             /* one value all along: in the middle */
+		hi += step;
+	} else if (hi - lo == step) {
+		if (hi - vmax < vmin - lo) {
+			hi += step;     /* a step more on the side where the line comes closer to the edge */
+		} else {
+			lo -= step;
+		}
+	}
+	int height = GRAPH_BOTTOM - GRAPH_TOP;
+#define GRAPH_Y(val) (GRAPH_BOTTOM - (int)((int64_t)((val) - lo) * height / (hi - lo)))
+
+	/* the scale stands left of the plot, which takes the rest of the width */
+	int scale_w = 0;
+
+	for (int32_t tick = lo; tick <= hi; tick += step) {
+		scale_text(kind, tick, step, text, sizeof(text));
+		scale_w = MAX(scale_w, scale_width(kind, text));
+	}
+	graph_left = scale_w + SCALE_GAP;
+	for (int32_t tick = lo; tick <= hi; tick += step) {
+		int y = GRAPH_Y(tick);
+
+		scale_text(kind, tick, step, text, sizeof(text));
+		gfx_cursor(scale_w - scale_width(kind, text), y + 6);
+		gfx_print(text);
+		if (kind == UI_GRAPH_TEMP) {
+			gfx_circle(gfx_cursor_x() + 4, y - 4, 2);
+		}
+	}
+	time_axis(g, true);
+
+	/* USB power: shaded, and named after the title */
+	if (kind == UI_GRAPH_BATTERY && usb) {
+		for (int i = first; i < g->n; i++) {
+			if ((g->e[i].flags & HISTORY_F_USB) && g->e[i].t <= g->now) {
+				shade(graph_x(g, g->e[i].t), GRAPH_TOP, graph_x(g, MIN(g->e[i].t + HISTORY_INTERVAL_S, g->now)),
+				      GRAPH_BOTTOM - 1);
+			}
+		}
+		shade(title_end + 14, GRAPH_TITLE - 13, title_end + 27, GRAPH_TITLE);
+		gfx_round_rect(title_end + 13, GRAPH_TITLE - 14, 16, 16, 2);
+		gfx_cursor(title_end + 34, GRAPH_TITLE);
+		gfx_print("USB");
+	}
+
+	for (int32_t tick = lo; tick <= hi; tick += step) {
+		if (tick == lo) {
+			gfx_hline(graph_left, GRAPH_Y(tick), GRAPH_RIGHT - graph_left + 1);
+		} else {
+			dotted_hline(graph_left, GRAPH_RIGHT, GRAPH_Y(tick));
+		}
+	}
+
+	/* the readings, joined where they follow each other; a gap stays open */
+	uint32_t gap = MAX(3 * HISTORY_INTERVAL_S, 2 * g->span_s / (GRAPH_RIGHT - graph_left));
+	bool joined = false;
+	uint32_t pt = 0;
+	int px = 0, py = 0;
+
+	for (int i = first; i < g->n; i++) {
+		const struct history_entry *e = &g->e[i];
+
+		if (e->t > g->now || !graph_value(kind, e, &v)) {
+			joined = false;
+			continue;
+		}
+		int x = graph_x(g, e->t), y = GRAPH_Y(v);
+
+		if (joined && e->t - pt <= gap) {
+			thick_line(px, py, x, y);
+		} else {
+			gfx_fill_rect(x, y, 2, 2);
+		}
+		joined = true;
+		pt = e->t;
+		px = x;
+		py = y;
+	}
+#undef GRAPH_Y
 }
 
 int ui_battery_level(int32_t mv)

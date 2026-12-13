@@ -31,7 +31,7 @@ The schematic, the board, the case and the firmware were designed with an AI (Cl
 | Power | ST SPV1050 harvester charging a single Li-Po cell (30 x 20 x 5 mm) from a 5 V, 100.8 x 82.5 mm solar panel or from USB |
 | 3.3 V rail | Richtek RT6160A buck-boost, switched by a TI TPL5111 wake timer (60 s) |
 | Wake sources | Micro Crystal RV-3032-C7 minute alarm, the TPL5111 timer, three buttons |
-| Frame buffer | Fujitsu MB85RS256B SPI FRAM: holds the last frame while the power is off, so the next update can be a partial refresh |
+| Frame buffer | Fujitsu MB85RS256B SPI FRAM: holds the last frame while the power is off, so the next update can be a partial refresh, and a week of readings for the graphs |
 | Sensor | Sensirion SHT41 (temperature, humidity) on a thermally isolated island |
 | USB | USB-C, CP2102N serial bridge: console and firmware updates through a serial bootloader |
 | Board | 4 layers, 1.0 mm, JLCPCB JLC04101H-3313 stack-up, 171 fitted parts, top side only |
@@ -67,7 +67,7 @@ The Gerber files that were sent to JLCPCB are not in this repository. They can b
 
 | Folder | Contents |
 | --- | --- |
-| `clock/` | The device firmware: clock face, partial refresh from the FRAM frame buffer, button menus in Romanian or English, setup from a phone over Bluetooth, readings for Home Assistant (BTHome), ship mode |
+| `clock/` | The device firmware: clock face, partial refresh from the FRAM frame buffer, button menus in Romanian or English, setup from a phone over Bluetooth, a week of readings in the FRAM with graphs, readings for Home Assistant (BTHome), ship mode |
 | `uart_test/` | Bring-up tests for every block of the board |
 | `bootloader_update/` | A one-off application that patches an installed bootloader in place over USB |
 | `common/` | Board description, MCUboot settings and flash layout shared by all of them |
@@ -109,6 +109,18 @@ Off out of the box. Switched on (Settings, Bluetooth: On, or the Home Assistant 
 - No connection and no pairing: the clock only broadcasts. On battery it broadcasts for the 2 s or so the refresh takes (about 15 packets at 100-150 ms), so the wake is no longer than before; on USB it keeps broadcasting the last readings.
 - Gateways that only take their own vendor's devices (SmartThings, Tuya) do not read BTHome.
 - Phone setup uses Bluetooth whatever this switch says, and only while its screen is open. Switching the clock off as new (`ship`) turns the broadcast off again.
+
+### History and graphs
+
+Every five minutes the clock stores its readings in the FRAM: temperature, humidity, battery voltage and whether USB power was present. It keeps the last 2048, a little over seven days, and overwrites the oldest. Graphs, the third button on the clock face, show temperature, humidity or the battery over the last 24 hours or 7 days; on the battery graph the time on USB power is shaded.
+
+- Each entry is 8 bytes and carries its own time, so a gap (the clock switched off, the battery empty) stays a gap in the graph. The clock goes on storing the battery voltage while it waits on an empty battery, so the graph shows it recover in the light.
+- `clock/src/fram_map.h` gives every part of the FRAM its place, and the build stops if two of them overlap. An entry is written before the header that counts it, and the header is kept in two copies, so a power cut loses at most the newest entry. The bring-up firmware keeps its data inside the frame area, which the clock redraws anyway.
+- Setting the clock moves the history by the same correction, so each reading keeps the time it was shown at. Switching off as a new clock (`ship`) clears it.
+- Console: `H` prints the end of the history, `Hclear` empties it, `Hdemo` fills it with a made-up week for a look at the graphs.
+- Cost: about 1 to 2 ms more per wake (estimated, not measured). Each graph is drawn with a full refresh, about 1.75 s.
+
+![The temperature graph over the last 7 days, drawn from the made-up week](Images/firmware/en_14_graph_temp_week.png)
 
 ### Switching off (ship mode)
 

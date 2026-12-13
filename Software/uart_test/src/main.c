@@ -6,7 +6,7 @@
  *   - the I2C devices: SHT41 (0x44), RV-3032-C7 (0x51), RT6160A (0x75). Read-only, nothing is written
  *     to the RTC or the regulator.
  *   - the FRAM (MB85RS256B on the display SPI bus): ID, boot counter, address lines, every byte
- *     written and read back. Contents are restored; only a boot counter at 0x7FF0 is kept.
+ *     written and read back. Contents are restored; only a boot counter at 0x1FF0 is kept.
  * Then it prints a line every second with the three buttons and echoes received characters.
  * Typing 'c' runs an 80 s clock calibration against the RTC.
  * Typing 'd' or pressing BTN0 draws a test picture on the e-paper display (Waveshare 4.2" V2, SSD1683).
@@ -445,7 +445,11 @@ static int spi_frame(const struct gpio_dt_spec *cs, const uint8_t *hdr, size_t h
 
 #define FRAM_SIZE        0x8000U
 #define FRAM_BLOCK       256U
-#define FRAM_COUNTER_AT  0x7FF0U                 /* "SEI1" + 32-bit boot counter, kept between boots */
+/* Everything this firmware keeps is in 0x0000-0x1FFF. To the clock firmware that is part of its frame
+ * buffer, which it checks and redraws; from 0x3B00 on the FRAM holds the clock's settings and its
+ * history of readings (clock/src/fram_map.h), which nothing here may overwrite.
+ */
+#define FRAM_COUNTER_AT  0x1FF0U                 /* "SEI1" + 32-bit boot counter, kept between boots */
 
 static int fram_read(uint16_t addr, uint8_t *buf, size_t len)
 {
@@ -929,8 +933,8 @@ static bool test_rtc_alarm(void)
 
 /* ---- power-down / wake cycle test: state and log live in the FRAM, below the boot counter */
 
-#define CYC_AT         0x7E00U
-#define CYC_LOG_AT     0x7E10U
+#define CYC_AT         0x1E00U
+#define CYC_LOG_AT     0x1E10U
 #define CYC_MAX        32
 #define CYC_F_BTN      0x07     /* buttons held when the firmware started */
 #define CYC_F_ALARM    0x08     /* RTC alarm flag was set at this wake */
@@ -940,7 +944,7 @@ static bool test_rtc_alarm(void)
 #define CYC_MODE_ALARM 1        /* wake by an RTC alarm programmed before every power-down */
 #define CYC_MODE_SOLAR 2        /* timer wake; also log how much of the time the harvester is charging */
 #define CYC_MODE_TREND 3        /* timer wake; store only the battery voltage, display every 10th wake */
-#define TREND_AT       0x6000U  /* 16-bit mV per wake, up to TREND_MAX samples (64 hours) */
+#define TREND_AT       0x0000U  /* 16-bit mV per wake, up to TREND_MAX samples (64 hours) */
 #define TREND_MAX      ((CYC_AT - TREND_AT) / 2)
 #define CYC_ALARM_S    20       /* alarm this many seconds after it is programmed */
 

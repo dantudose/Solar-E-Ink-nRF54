@@ -32,6 +32,7 @@ enum { LANG_RO, LANG_EN, LANG_COUNT };
  */
 void date_text(int wday, int day, int mon, int lang, bool short_day, char *text, size_t size);
 const char *month_name(int mon, int lang);      /* "Ian" .. "Dec" or "Jan" .. "Dec" for 1..12 */
+const char *weekday_name(int wday, int lang, bool short_day);  /* "Luni" / "Lun", "Monday" / "Mon"; 0 = Sunday */
 int days_in_month(int year, int mon);
 
 #endif
