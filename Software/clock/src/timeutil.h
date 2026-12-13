@@ -24,7 +24,7 @@ void local_from_utc(uint32_t t, int std_offset_h, struct civil *local);
 /* The languages of the screens */
 enum { LANG_RO, LANG_EN, LANG_COUNT };
 
-/* "Sâmbătă, 14 Noi" or "Saturday, 14 Nov", already in the fonts' character codes (0x7F â, 0x80 ț,
+/* "Sâmbătă, 14 Noi" or "Saturday 14 Nov", already in the fonts' character codes (0x7F â, 0x80 ț,
  * 0x81 ă). short_day: the weekday in three letters. wday 0 = Sunday, mon 1..12.
  */
 void date_text(int wday, int day, int mon, int lang, bool short_day, char *text, size_t size);

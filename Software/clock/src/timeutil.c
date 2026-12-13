@@ -98,5 +98,7 @@ void date_text(int wday, int day, int mon, int lang, bool short_day, char *text,
 	};
 
 	lang = lang == LANG_EN ? LANG_EN : LANG_RO;
-	snprintf(text, size, "%s, %02d %s", weekdays[lang][short_day ? 1 : 0][((wday % 7) + 7) % 7], day, month_name(mon, lang));
+	/* Romanian has a comma after the weekday, English has none: "Duminic\x81, 13 Dec", "Sunday 13 Dec" */
+	snprintf(text, size, lang == LANG_EN ? "%s %02d %s" : "%s, %02d %s", weekdays[lang][short_day ? 1 : 0][((wday % 7) + 7) % 7],
+		 day, month_name(mon, lang));
 }

@@ -274,7 +274,7 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d)
 		date_text(d->wday, d->day, d->mon, lang, false, date, sizeof(date));
 		gfx_text_bounds(date, &left, &top, &width, &height);
 		if (width > EPD_W - 2 * MARGIN) {
-			/* wider than the rule under it ("Wednesday, 28 May"): the weekday in three letters */
+			/* wider than the rule under it ("Wednesday 28 May"): the weekday in three letters */
 			date_text(d->wday, d->day, d->mon, lang, true, date, sizeof(date));
 		}
 		centered(date, DATE_BASELINE);
