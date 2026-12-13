@@ -57,14 +57,40 @@ static bool eu_dst(const struct civil *utc)
 	return utc->mon == 3 ? at_or_after : !at_or_after;
 }
 
-void local_from_utc(uint32_t t, int std_offset_h, struct civil *local)
+static int weekday(int year, int mon, int day)         /* 0 = Sunday */
 {
-	struct civil utc;
+	return ((days_from_civil(year, mon, day) + 4) % 7 + 7) % 7;
+}
 
-	civil_from_unix(t, &utc);
-	bool dst = eu_dst(&utc);
+/* US summer time runs from 02:00 local standard time on the second Sunday in March to 02:00 local
+ * summer time (01:00 standard time) on the first Sunday in November. local_std: local standard time.
+ */
+static bool us_dst(uint32_t local_std)
+{
+	struct civil c;
 
-	civil_from_unix(t + (std_offset_h + (dst ? 1 : 0)) * 3600, local);
+	civil_from_unix(local_std, &c);
+	int first_sunday_mar = 1 + (7 - weekday(c.year, 3, 1)) % 7;
+	int first_sunday_nov = 1 + (7 - weekday(c.year, 11, 1)) % 7;
+
+	return local_std >= unix_from_civil(c.year, 3, first_sunday_mar + 7, 2, 0, 0) &&
+	       local_std < unix_from_civil(c.year, 11, first_sunday_nov, 1, 0, 0);
+}
+
+void local_from_utc(uint32_t t, int std_offset_h, int dst_rule, struct civil *local)
+{
+	uint32_t local_std = t + std_offset_h * 3600;
+	bool dst = false;
+
+	if (dst_rule == DST_EU) {
+		struct civil utc;
+
+		civil_from_unix(t, &utc);
+		dst = eu_dst(&utc);
+	} else if (dst_rule == DST_US) {
+		dst = us_dst(local_std);
+	}
+	civil_from_unix(local_std + (dst ? 3600 : 0), local);
 	local->dst = dst;
 }
 

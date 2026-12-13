@@ -15,7 +15,7 @@
 #define STATE_F_PENDING 0x02            /* a display update was started and not confirmed */
 
 struct ui_state {
-	uint8_t magic[4];               /* "SEU3" */
+	uint8_t magic[4];               /* "SEU5" */
 	uint8_t flags;
 	int8_t tz_std_hours;            /* winter offset from UTC */
 	uint8_t partial_mode;           /* EPD_PARTIAL_...: how a partial refresh ends */
@@ -36,9 +36,23 @@ struct ui_state {
 	uint16_t range_day;             /* local day (days since 1970) of the ranges below; 0 = none yet */
 	int16_t temp_min_c10, temp_max_c10;     /* that day's lowest and highest temperature, tenths of a degree */
 	uint8_t rh_min, rh_max;         /* and humidity, percent */
-	uint8_t lang;                   /* LANG_RO or LANG_EN (timeutil.h). New in "SEU3"; everything above is as in "SEU2" */
-	uint16_t crc16;
+	uint8_t lang;                   /* LANG_RO or LANG_EN (timeutil.h). New in "SEU3" */
+	uint8_t dst_rule;               /* DST_EU, DST_NONE or DST_US (timeutil.h). New in "SEU4", as is: */
+	uint8_t setup_boots;            /* wakes left that start phone setup by themselves while the clock is not set */
+	uint8_t ship;                   /* SHIP_... New in "SEU5", as are the fields after it */
+	uint8_t ship_synced;            /* ship_last is the start of a wake the wake timer counts its minute from */
+	uint8_t time_unset;             /* the time was cleared for shipping: not trusted until it is set again */
+	uint8_t ship_last_centi;
+	uint32_t ship_last;             /* RTC time (s, and 1/100 s above) at the start of the last wake in ship mode */
+	uint32_t n_ship_wakes;          /* wakes in ship mode that switched off again at once */
+	uint16_t crc16;                 /* always last: older records are this record cut short, then their checksum */
 } __packed;
+
+/* Ship mode: the board switches itself off again at every wake of the wake timer */
+enum { SHIP_OFF, SHIP_OWNER, SHIP_FACTORY };    /* OWNER: switched off from the menu; FACTORY: as new */
+
+/* Wakes that start phone setup by themselves on a board that has never been set up */
+#define STATE_SETUP_BOOTS_NEW 10
 
 bool state_load(struct ui_state *s);    /* false: nothing valid stored, *s holds defaults */
 int state_save(struct ui_state *s);

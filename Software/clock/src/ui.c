@@ -22,6 +22,7 @@
 #include "roboto_regular78pt_digits.h"
 #include "SensorIcons2.h"
 #include "UsbBadge.h"
+#include "qrcodegen.h"
 
 #define STATUS_CENTER_Y   18
 #define TIME_BASELINE     164
@@ -72,7 +73,9 @@ static const char *ro(const char *utf8)
 enum { T_NOT_SET, T_INFO, T_SETTINGS_BUTTON, T_CLEAN, T_OK, T_DONE,
        T_DETAILS, T_BATTERY, T_TEMP_TODAY, T_RH_TODAY, T_FIRMWARE,
        T_SETTINGS, T_TIME, T_DATE, T_ZONE, T_WINTER, T_LANGUAGE, T_HINT_NEXT, T_HINT_SAVE,
-       T_EMPTY, T_EMPTY_HINT_1, T_EMPTY_HINT_2, T_STOPPED_AT, T_COUNT };
+       T_EMPTY, T_EMPTY_HINT_1, T_EMPTY_HINT_2, T_STOPPED_AT,
+       T_MANUAL, T_SETUP_1, T_SETUP_2, T_SETUP_3, T_CODE, T_NO_PHONE_1, T_NO_PHONE_2, T_NO_PHONE_3,
+       T_OFF, T_CANCEL, T_OFF_QUESTION, T_OFF_TITLE, T_OFF_KEEPS, T_OFF_HINT_1, T_OFF_HINT_2, T_WELCOME_HINT, T_COUNT };
 
 static const char *const texts[LANG_COUNT][T_COUNT] = {
 	[LANG_RO] = {
@@ -80,12 +83,18 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"Detalii", "Baterie", "Temp. azi", "Umid. azi", "Firmware",
 		"Setări", "Ora", "Data", "Fus orar", "iarna", "Limba", "OK trece la câmpul următor", "Gata salvează",
 		"Baterie descărcată", "Puneți ceasul la lumină", "sau conectați un cablu USB.", "Oprit la",
+		"Manual", "Scanați codul cu", "telefonul, apoi", "apăsați Conectare.", "Cod", "Fără telefon:", "apăsați Manual", "pentru setare.",
+		"Oprire", "Anulare", "Opriți ceasul?", "Ceas oprit", "Ora rămâne setată.", "Apăsați orice buton ca să", "porniți ceasul.",
+		"Apoi setați-l cu telefonul.",
 	},
 	[LANG_EN] = {
 		"Time is not set", "Info", "Setup", "Clean", "OK", "Done",
 		"Details", "Battery", "Temp. today", "Humid. today", "Firmware",
 		"Settings", "Time", "Date", "Time zone", "winter", "Language", "OK moves to the next field", "Done saves",
 		"Battery empty", "Put the clock in the light", "or connect a USB cable.", "Stopped at",
+		"Manual", "Scan the code with", "your phone, then", "tap Connect.", "Code", "No phone? Press", "Manual to set it", "by hand.",
+		"Off", "Cancel", "Switch it off?", "Clock off", "It keeps the time.", "Press any button to", "switch it on.",
+		"Then set it up with your phone.",
 	},
 };
 static const char *const language_name[LANG_COUNT] = { "Română", "English" };  /* each in its own language */
@@ -289,7 +298,8 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d)
 void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum ui_label btn2)
 {
 	static const int word[] = { [UI_LABEL_INFO] = T_INFO, [UI_LABEL_SETTINGS] = T_SETTINGS_BUTTON,
-				    [UI_LABEL_CLEAN] = T_CLEAN, [UI_LABEL_OK] = T_OK, [UI_LABEL_DONE] = T_DONE };
+				    [UI_LABEL_CLEAN] = T_CLEAN, [UI_LABEL_OK] = T_OK, [UI_LABEL_DONE] = T_DONE,
+				    [UI_LABEL_MANUAL] = T_MANUAL, [UI_LABEL_OFF] = T_OFF, [UI_LABEL_CANCEL] = T_CANCEL };
 	const enum ui_label label[3] = { btn0, btn1, btn2 };
 
 	gfx_target(frame);
@@ -302,8 +312,15 @@ void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum
 		if (label[i] == UI_LABEL_NONE) {
 			continue;
 		}
+		const char *text = label[i] == UI_LABEL_PLUS || label[i] == UI_LABEL_MINUS ? NULL : T(word[label[i]]);
+		int w = TAB_W;
+
+		if (text != NULL) {
+			gfx_font(&Roboto_Regular9pt_ro);
+			w = CLAMP(gfx_text_width(text) + 12, TAB_W, 69);   /* neighbouring buttons are 71 px apart */
+		}
 		/* a tab hanging from the top edge: the upper corners are off the screen */
-		gfx_fill_round_rect(cx - TAB_W / 2, -8, TAB_W, TAB_H + 8, 7);
+		gfx_fill_round_rect(cx - w / 2, -8, w, TAB_H + 8, 7);
 		gfx_ink(0);
 		if (label[i] == UI_LABEL_PLUS || label[i] == UI_LABEL_MINUS) {
 			gfx_fill_rect(cx - 7, 11, 15, 3);
@@ -311,8 +328,7 @@ void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum
 				gfx_fill_rect(cx - 1, 5, 3, 15);
 			}
 		} else {
-			gfx_font(&Roboto_Regular9pt_ro);
-			centered_at(T(word[label[i]]), cx, 18);
+			centered_at(text, cx, 18);
 		}
 		gfx_ink(1);
 	}
@@ -433,9 +449,11 @@ void ui_draw_settings(uint8_t *frame, const struct ui_settings *s)
 		snprintf(text, sizeof(text), "UTC%+d", s->zone);
 	}
 	x = field(text, x0, ROW_ZONE, s->active == UI_SET_ZONE);
-	gfx_font(&Roboto_Regular9pt_ro);
-	gfx_cursor(x + 14, ROW_ZONE);
-	gfx_print(T(T_WINTER));
+	if (s->dst_rule != DST_NONE) {
+		gfx_font(&Roboto_Regular9pt_ro);
+		gfx_cursor(x + 14, ROW_ZONE);
+		gfx_print(T(T_WINTER));
+	}
 
 	caption(T_LANGUAGE, ROW_LANG);
 	gfx_font(&Roboto_Regular22pt7b);
@@ -469,6 +487,86 @@ void ui_draw_battery_empty(uint8_t *frame, const char *since)
 	if (since != NULL) {
 		snprintf(text, sizeof(text), "%s %s", T(T_STOPPED_AT), since);
 		centered(text, 276);
+	}
+}
+
+/* ---------------------------------------------------------------- phone setup */
+
+#define QR_VERSION_MAX 6                /* 41 x 41 modules: up to 106 bytes of address at level M */
+
+void ui_draw_setup(uint8_t *frame, const char *url, const char *code, const char *site)
+{
+	static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_VERSION_MAX)];
+	static uint8_t work[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_VERSION_MAX)];
+	const int area_x = 8, area_y = 40, area = 216;   /* left of the text, below the labels */
+	const int text_x = 230;                          /* the text lines are at most 150 px wide */
+
+	gfx_target(frame);
+	gfx_clear();
+	if (qrcodegen_encodeText(url, work, qr, qrcodegen_Ecc_MEDIUM, 1, QR_VERSION_MAX, qrcodegen_Mask_AUTO, true)) {
+		int n = qrcodegen_getSize(qr);
+		int m = area / n;               /* whole pixels per module: phones read sharp edges best */
+		int x0 = area_x + (area - n * m) / 2, y0 = area_y + (area - n * m) / 2;
+
+		for (int y = 0; y < n; y++) {
+			for (int x = 0; x < n; x++) {
+				if (qrcodegen_getModule(qr, x, y)) {
+					gfx_fill_rect(x0 + x * m, y0 + y * m, m, m);
+				}
+			}
+		}
+	}
+
+	gfx_font(&Roboto_Regular9pt_ro);
+	static const int lines[] = { T_SETUP_1, T_SETUP_2, T_SETUP_3 };
+	for (size_t i = 0; i < ARRAY_SIZE(lines); i++) {
+		gfx_cursor(text_x, 70 + 22 * (int)i);
+		gfx_print(T(lines[i]));
+	}
+	gfx_cursor(text_x, 150);
+	gfx_print(T(T_CODE));
+	gfx_font(&Roboto_Regular22pt7b);
+	gfx_cursor(text_x, 186);
+	gfx_print(code);
+
+	gfx_font(&Roboto_Regular9pt_ro);
+	static const int no_phone[] = { T_NO_PHONE_1, T_NO_PHONE_2, T_NO_PHONE_3 };
+	for (size_t i = 0; i < ARRAY_SIZE(no_phone); i++) {
+		gfx_cursor(text_x, 218 + 20 * (int)i);
+		gfx_print(T(no_phone[i]));
+	}
+	centered(site, 288);
+}
+
+/* ---------------------------------------------------------------- ship mode */
+
+/* The power symbol: a ring open at the top, a bar through the gap */
+static void power_icon(int cx, int cy)
+{
+	gfx_fill_circle(cx, cy, 27);
+	gfx_ink(0);
+	gfx_fill_circle(cx, cy, 21);
+	gfx_fill_rect(cx - 10, cy - 28, 21, 18);
+	gfx_ink(1);
+	gfx_fill_round_rect(cx - 3, cy - 33, 7, 31, 3);
+}
+
+void ui_draw_off(uint8_t *frame, enum ui_off kind)
+{
+	gfx_target(frame);
+	gfx_clear();
+	power_icon(EPD_W / 2, 98);
+	gfx_font(&Roboto_Regular22pt7b);
+	centered(kind == UI_OFF_FACTORY ? "Solar E-Ink" : T(kind == UI_OFF_CONFIRM ? T_OFF_QUESTION : T_OFF_TITLE), 180);
+	gfx_font(&Roboto_Regular9pt_ro);
+	if (kind == UI_OFF_FACTORY) {
+		centered(T(T_OFF_HINT_1), 218);
+		centered(T(T_OFF_HINT_2), 240);
+		centered(T(T_WELCOME_HINT), 272);
+	} else {
+		centered(T(T_OFF_KEEPS), 218);
+		centered(T(T_OFF_HINT_1), 250);
+		centered(T(T_OFF_HINT_2), 272);
 	}
 }
 

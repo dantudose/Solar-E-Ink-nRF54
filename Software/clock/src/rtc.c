@@ -6,6 +6,7 @@
 #include <zephyr/drivers/i2c.h>
 
 #define RV3032      0x51
+#define REG_CENTI   0x00        /* hundredths of a second, BCD; read together with the rest */
 #define REG_SECONDS 0x01        /* seconds, minutes, hours, weekday, date, month, year: BCD */
 #define REG_MINUTES 0x02
 #define REG_ALARM   0x08        /* minutes, hours, date alarm; bit 7 set = that field is ignored */
@@ -33,6 +34,21 @@ int rtc_get_unix(uint32_t *t, bool *power_lost)
 	}
 	*t = unix_from_civil(2000 + bcd(r[6]), bcd(r[5] & 0x1F), bcd(r[4] & 0x3F), bcd(r[2] & 0x3F),
 			     bcd(r[1] & 0x7F), bcd(r[0] & 0x7F));
+	*power_lost = (status & 0x03) != 0;
+	return 0;
+}
+
+int rtc_get_centi(uint32_t *t, uint8_t *centi, bool *power_lost)
+{
+	uint8_t r[8], status;           /* 100ths, seconds, minutes, hours, weekday, date, month, year */
+
+	if (i2c_burst_read(board_i2c, RV3032, REG_CENTI, r, sizeof(r)) ||
+	    i2c_reg_read_byte(board_i2c, RV3032, REG_STATUS, &status)) {
+		return -EIO;
+	}
+	*centi = (uint8_t)bcd(r[0]);
+	*t = unix_from_civil(2000 + bcd(r[7]), bcd(r[6] & 0x1F), bcd(r[5] & 0x3F), bcd(r[3] & 0x3F),
+			     bcd(r[2] & 0x7F), bcd(r[1] & 0x7F));
 	*power_lost = (status & 0x03) != 0;
 	return 0;
 }

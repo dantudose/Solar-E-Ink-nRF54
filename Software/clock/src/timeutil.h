@@ -18,8 +18,11 @@ struct civil {
 void civil_from_unix(uint32_t t, struct civil *c);
 uint32_t unix_from_civil(int year, int mon, int day, int hour, int min, int sec);
 
-/* Local time in a zone that follows EU summer time; std_offset_h is the winter offset from UTC */
-void local_from_utc(uint32_t t, int std_offset_h, struct civil *local);
+/* Summer-time rules. DST_EU is 0 so that settings stored before the rules existed keep the EU rule. */
+enum { DST_EU, DST_NONE, DST_US, DST_COUNT };
+
+/* Local time: std_offset_h is the zone's standard (winter) offset from UTC, dst_rule one of DST_... */
+void local_from_utc(uint32_t t, int std_offset_h, int dst_rule, struct civil *local);
 
 /* The languages of the screens */
 enum { LANG_RO, LANG_EN, LANG_COUNT };

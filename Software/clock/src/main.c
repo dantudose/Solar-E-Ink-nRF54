@@ -14,25 +14,31 @@
  *
  * The three buttons (in the case's top wall, above the screen) also wake the board. The first press
  * only shows what each button does: labels on the screen under the buttons. They go away again when
- * no button has been pressed for a while. From there: a details page, the settings (time, date,
- * winter timezone, language: Romanian or English) and a full refresh. While the buttons are in use the
- * board stays on.
+ * no button has been pressed for a while. From there: a details page, setup and a full refresh.
+ * Setup shows a QR code: the phone opens a setup page that sends the time, the time zone and the
+ * language over Bluetooth (phone.c); "Manual" opens the settings by hand instead (time, date, winter
+ * timezone, language: Romanian or English). While the buttons are in use the board stays on.
  *
  * Two states stop the clock from showing a time that looks right and is not:
- *  - the RTC has lost power since it was set: the face shows "--:--" until the time is set, with the
- *    buttons or over USB;
+ *  - the RTC has lost power since it was set: the screen shows phone setup until the time is set,
+ *    from a phone, with the buttons or over USB;
  *  - the battery is nearly empty: a "battery empty" screen is drawn once and the board then only
  *    checks the voltage at each wake, until it has recovered or USB power arrives.
+ *
+ * Ship mode keeps the board off: the Off item on the details page (the time and settings stay), or the
+ * console command "ship" for a clock that is to arrive as new (time and settings cleared, phone setup
+ * at the first start). The wake timer still powers the board every minute; such a wake switches off
+ * again within about a tenth of a second. A button or USB switches the clock on.
  *
  * On USB the rail stays on: the screen follows the minute, and a small console is available
  * (T<unix seconds> sets the clock, f forces a full refresh, s prints the statistics; for bench work
  * m0..m4 selects how a partial refresh ends, h<ms> the pause before its discharge cycle, d<n> that
  * cycle's scan rate, e<ms> the wait before power-down, x runs six partial updates in a row,
  * k0..k2 acts as a press of that button, n shows the face as with an unset clock, E shows the
- * battery-empty screen until the next minute, and q switches the console output off and on again, so
- * the code runs as it does on battery).
+ * battery-empty screen until the next minute, q switches the console output off and on again, so
+ * the code runs as it does on battery, and "ship" / "off" switch off into ship mode).
  *
- * The radio is not used: Bluetooth is not part of this build.
+ * The radio is used only while phone setup is open; the minute updates never switch it on.
  */
 #include <string.h>
 #include <zephyr/device.h>
@@ -43,6 +49,7 @@
 
 #include "board.h"
 #include "epd.h"
+#include "phone.h"
 #include "rtc.h"
 #include "sht41.h"
 #include "state.h"
@@ -69,6 +76,11 @@
 #define LABEL_TIMEOUT_MS      8000
 #define DETAILS_TIMEOUT_MS    20000
 #define SETTINGS_TIMEOUT_MS   30000
+#define SETUP_TIMEOUT_MS      180000    /* phone setup, on USB; while a phone is connected it does not run out */
+/* On battery the wake timer cuts the power 60 s after the wake whatever the firmware does (TPL5111
+ * datasheet, 7.3.1), so phone setup ends at this uptime, in time to leave the panel ready for the cut.
+ */
+#define BATTERY_SESSION_END_MS 50000
 #define REPEAT_AFTER_MS       700       /* a held + or - keeps stepping after this */
 
 static uint8_t frame_new[EPD_BYTES], frame_old[EPD_BYTES];
@@ -173,9 +185,18 @@ static void print_stats(void)
 	rtc_alarm_state(&fired, &enabled, &minute);
 	int err = rtc_get_unix(&utc, &lost);    /* before the printk: the order its arguments are evaluated in is not defined */
 
-	printk(err == 0 ? "clock %u (UTC)%s, winter timezone UTC%+d, language %s\n" :
-	       "clock does not answer (%u)%s, winter timezone UTC%+d, language %s\n", utc, lost ? ", not set" : "",
-	       st.tz_std_hours, st.lang == LANG_EN ? "English" : "Romanian");
+	static const char *const rules[DST_COUNT] = { "EU summer time", "no summer time", "US summer time" };
+
+	printk(err == 0 ? "clock %u (UTC)%s, standard time UTC%+d with %s, language %s\n" :
+	       "clock does not answer (%u)%s, standard time UTC%+d with %s, language %s\n", utc, lost ? ", not set" : "",
+	       st.tz_std_hours, rules[st.dst_rule % DST_COUNT], st.lang == LANG_EN ? "English" : "Romanian");
+	char name[5], code[5];
+
+	phone_ids(name, code);
+	printk("phone setup: Solar E-Ink %s, code %s, https://%s/#%s-%s\n", name, code, PHONE_SETUP_SITE, name, code);
+	printk("ship mode: %s; %u wakes switched off again in ship mode%s\n",
+	       st.ship == SHIP_FACTORY ? "on, as new" : st.ship == SHIP_OWNER ? "on" : "off", st.n_ship_wakes,
+	       st.time_unset ? "; the time was cleared and is not set yet" : "");
 	printk("battery wakes by RTC alarm %u, waited for the minute %u; last battery wake started at second %u; "
 	       "alarm %s for minute %d%s\n", st.n_alarm_wakes, st.n_waited, st.last_wake_second,
 	       enabled ? "armed" : "off", minute, fired ? " (flag set)" : "");
@@ -302,8 +323,8 @@ static void read_inputs(void)
 		in.utc = BUILD_UNIX_TIME;
 		lost = true;
 	}
-	in.time_ok = !lost && !pretend_unset;
-	local_from_utc(in.utc + demo_offset_s, st.tz_std_hours, &in.lt);
+	in.time_ok = !lost && !pretend_unset && !st.time_unset;
+	local_from_utc(in.utc + demo_offset_s, st.tz_std_hours, st.dst_rule, &in.lt);
 	in.sensor_ok = sht41_measure(&in.temp_milli, &in.rh_milli) == 0;
 	in.mv_ok = board_vbat_mv(&in.mv) == 0;
 	in.usb = board_usb_present();
@@ -344,6 +365,19 @@ static void draw_face(void)
 	ui_draw_clock(frame_new, &d);
 }
 
+/* Phone setup: a QR code of the setup page with this clock's name and code. "Done" only when there
+ * is a clock face to go back to.
+ */
+static void draw_setup(void)
+{
+	char name[5], code[5], url[80];
+
+	phone_ids(name, code);
+	snprintk(url, sizeof(url), "https://%s/#%s-%s", PHONE_SETUP_SITE, name, code);
+	ui_draw_setup(frame_new, url, code, PHONE_SETUP_SITE);
+	ui_draw_labels(frame_new, UI_LABEL_MANUAL, UI_LABEL_NONE, in.time_ok ? UI_LABEL_DONE : UI_LABEL_NONE);
+}
+
 static void draw_battery_empty(void)
 {
 	char since[8];
@@ -376,7 +410,11 @@ static void show_clock(enum present_mode mode)
 		read_inputs();                  /* back: USB has arrived */
 		mode = PRESENT_FULL;
 	}
-	draw_face();
+	if (in.time_ok) {
+		draw_face();
+	} else {
+		draw_setup();                   /* a clock that is not set asks to be set up */
+	}
 	LOG("%02d:%02d%s  %d mC  %d m%%RH  battery %d mV (%d %%)%s\n", in.lt.hour, in.lt.min, in.time_ok ? "" : " (not set)",
 	    (int)in.temp_milli, (int)in.rh_milli, (int)in.mv, in.mv_ok ? ui_battery_level(in.mv) : 0, in.usb ? "  USB" : "");
 	present(mode);
@@ -439,7 +477,7 @@ static bool arm_next_minute(void)
 
 /* ---------------------------------------------------------------- buttons */
 
-enum screen { SCR_FACE, SCR_DETAILS, SCR_SETTINGS };
+enum screen { SCR_FACE, SCR_DETAILS, SCR_SETTINGS, SCR_SETUP, SCR_OFF };
 
 static void draw_screen(enum screen scr, const struct ui_settings *set)
 {
@@ -456,17 +494,24 @@ static void draw_screen(enum screen scr, const struct ui_settings *set)
 			.rh_min = st.rh_min, .rh_max = st.rh_max,
 		};
 
-		local_from_utc(BUILD_UNIX_TIME, st.tz_std_hours, &built);
+		local_from_utc(BUILD_UNIX_TIME, st.tz_std_hours, st.dst_rule, &built);
 		d.build_year = built.year;
 		d.build_mon = built.mon;
 		d.build_day = built.day;
 		ui_draw_details(frame_new, &d);
-		ui_draw_labels(frame_new, UI_LABEL_NONE, UI_LABEL_NONE, UI_LABEL_OK);
+		ui_draw_labels(frame_new, UI_LABEL_OFF, UI_LABEL_NONE, UI_LABEL_OK);
+	} else if (scr == SCR_OFF) {
+		ui_draw_off(frame_new, UI_OFF_CONFIRM);
+		ui_draw_labels(frame_new, UI_LABEL_OFF, UI_LABEL_NONE, UI_LABEL_CANCEL);
+	} else if (scr == SCR_SETUP) {
+		draw_setup();
 	} else {
 		ui_draw_settings(frame_new, set);
 		ui_draw_labels(frame_new, UI_LABEL_MINUS, UI_LABEL_PLUS, set->active == UI_SET_COUNT - 1 ? UI_LABEL_DONE : UI_LABEL_OK);
 	}
 }
+
+static struct ui_settings settings_at_open;      /* what the settings showed when they opened */
 
 /* Start from the time on the screen; with an unset clock, from the firmware's build time */
 static void settings_begin(struct ui_settings *s)
@@ -474,10 +519,11 @@ static void settings_begin(struct ui_settings *s)
 	struct civil lt = in.lt;
 
 	if (!in.time_ok) {
-		local_from_utc(BUILD_UNIX_TIME, st.tz_std_hours, &lt);
+		local_from_utc(BUILD_UNIX_TIME, st.tz_std_hours, st.dst_rule, &lt);
 	}
 	*s = (struct ui_settings){ .hour = lt.hour, .min = lt.min, .day = lt.day, .mon = lt.mon, .year = lt.year,
-				   .zone = st.tz_std_hours, .lang = st.lang, .active = UI_SET_HOUR };
+				   .zone = st.tz_std_hours, .dst_rule = st.dst_rule, .lang = st.lang, .active = UI_SET_HOUR };
+	settings_at_open = *s;
 }
 
 static void settings_step(struct ui_settings *s, int dir)
@@ -516,16 +562,37 @@ static void settings_step(struct ui_settings *s, int dir)
 /* The RTC keeps UTC: the local time entered is taken as summer time if that is in force then */
 static void settings_apply(const struct ui_settings *s)
 {
-	uint32_t utc = unix_from_civil(s->year, s->mon, s->day, s->hour, s->min, 0) - (uint32_t)(s->zone * 3600);
-	struct civil summer;
+	const struct ui_settings *o = &settings_at_open;
+	bool same_time = s->hour == o->hour && s->min == o->min && s->day == o->day && s->mon == o->mon &&
+			 s->year == o->year;
+	uint32_t utc = 0, now;
+	bool write = true, lost;
 
-	local_from_utc(utc - 3600U, s->zone, &summer);
-	if (summer.dst && summer.hour == s->hour && summer.day == s->day) {
-		utc -= 3600U;
+	if (same_time && in.time_ok && rtc_get_unix(&now, &lost) == 0) {
+		/* Time and date left as they were: the clock keeps running, to the second (writing back the
+		 * minute shown when the settings opened put it behind by the time spent in them). A new zone
+		 * keeps the time on the screen, as before.
+		 */
+		utc = now - (uint32_t)((s->zone - o->zone) * 3600);
+		write = s->zone != o->zone;
+	} else {
+		struct civil summer;
+
+		utc = unix_from_civil(s->year, s->mon, s->day, s->hour, s->min, 0) - (uint32_t)(s->zone * 3600);
+		local_from_utc(utc - 3600U, s->zone, st.dst_rule, &summer);
+		if (summer.dst && summer.hour == s->hour && summer.day == s->day) {
+			utc -= 3600U;
+		}
 	}
 	st.tz_std_hours = (int8_t)s->zone;
 	st.lang = (uint8_t)s->lang;
+	st.setup_boots = 0;
+	st.time_unset = 0;
 	state_save(&st);
+	if (!write) {
+		LOG("buttons: settings saved, the clock left running\n");
+		return;
+	}
 	/* Not inside LOG(): its arguments are evaluated only while the console is on, so on battery the
 	 * clock was never written (the timezone above was).
 	 */
@@ -535,20 +602,147 @@ static void settings_apply(const struct ui_settings *s)
 	    "buttons: could not set the clock (%u, UTC%+d)\n", utc, s->zone);
 }
 
+/* What the setup page wrote */
+static void phone_apply(const struct phone_setup *p)
+{
+	st.tz_std_hours = p->std_offset_h;
+	st.dst_rule = p->dst_rule;
+	st.lang = p->lang;
+	st.setup_boots = 0;
+	st.time_unset = 0;
+	state_save(&st);
+	ui_set_language(st.lang);
+	int err = rtc_set_unix(p->utc);
+
+	LOG(err == 0 ? "phone: clock set to %u, standard time UTC%+d, summer-time rule %u, language %u\n" :
+	    "phone: could not set the clock (%u, UTC%+d, rule %u, language %u)\n", p->utc, p->std_offset_h,
+	    p->dst_rule, p->lang);
+}
+
+/* ---------------------------------------------------------------- ship mode */
+
+/* On battery in ship mode the wake timer still powers the board every 60 s (its interval comes from a
+ * resistor). Such a wake switches off again at once. A wake that comes at any other time (a button
+ * press, even one too short to be seen at start-up) or with USB switches the clock on. The wakes are
+ * told apart by the time since the previous one, measured on the RTC to 1/100 s.
+ */
+#define SHIP_TIMER_MIN_CS 5900          /* the timer's 60 s, with room for its tolerance */
+#define SHIP_TIMER_MAX_CS 6100
+
+/* The start of this wake on the RTC's clock, in 1/100 s */
+static bool wake_start_cs(uint64_t *start)
+{
+	int64_t up = k_uptime_get();
+	uint32_t now;
+	uint8_t centi;
+	bool lost;
+
+	if (rtc_get_centi(&now, &centi, &lost)) {
+		return false;
+	}
+	*start = (uint64_t)now * 100U + centi - (uint64_t)(up / 10);
+	return true;
+}
+
+static void ship_mark(uint64_t start)
+{
+	st.ship_last = (uint32_t)(start / 100U);
+	st.ship_last_centi = (uint8_t)(start % 100U);
+	st.ship_synced = 1;
+}
+
+/* Called first thing at every start in ship mode. Returns only if the clock is to switch on. */
+static void ship_check(bool usb, uint8_t boot_buttons)
+{
+	uint64_t start = 0;
+	bool rtc_ok = wake_start_cs(&start);
+	int64_t elapsed = (int64_t)(start - ((uint64_t)st.ship_last * 100U + st.ship_last_centi));
+
+	if (!usb && boot_buttons == 0 && rtc_ok &&
+	    (!st.ship_synced || (elapsed >= SHIP_TIMER_MIN_CS && elapsed <= SHIP_TIMER_MAX_CS))) {
+		ship_mark(start);       /* the first wake after USB was unplugged sets the rhythm */
+		st.n_ship_wakes++;
+		state_save(&st);
+		board_power_down();     /* does not return on battery */
+	}
+	LOG("ship mode: switching on (%s)\n", usb ? "USB" : boot_buttons ? "button" : !rtc_ok ? "no RTC" : "a wake out of rhythm");
+	st.ship = SHIP_OFF;
+	state_save(&st);
+}
+
+/* Switch off into ship mode. factory: as a new clock (settings back to their defaults, the time to be
+ * set again with phone setup); otherwise the time and settings stay. With USB in, the rail stays on:
+ * the clock waits for the cable to go, and a button press cancels.
+ */
+static void ship_enter(bool factory)
+{
+	uint64_t start;
+
+	if (factory) {
+		st.tz_std_hours = 2;
+		st.dst_rule = DST_EU;
+		st.lang = LANG_RO;
+		st.time_unset = 1;
+		st.setup_boots = STATE_SETUP_BOOTS_NEW;
+		st.range_day = 0;
+		ui_set_language(st.lang);
+	}
+	rtc_alarm_off();
+	ui_draw_off(frame_new, factory ? UI_OFF_FACTORY : UI_OFF_OWNER);
+	present(PRESENT_FULL);
+	st.ship = factory ? SHIP_FACTORY : SHIP_OWNER;
+	st.ship_synced = 0;
+	if (!board_usb_present() && wake_start_cs(&start)) {
+		ship_mark(start);       /* on battery the timer counts its minute from the start of this wake */
+	}
+	state_save(&st);
+	LOG("ship mode: on%s; unplug USB to switch off, or press a button to cancel\n", factory ? ", as new" : "");
+	(void)board_button_presses();
+	while (board_usb_present()) {
+		const char *line = console_on ? console_line() : NULL;
+
+		k_msleep(100);
+		if (line != NULL) {
+			console_button(line);
+		}
+		if (board_button_presses() != 0) {
+			LOG("ship mode: cancelled\n");
+			break;
+		}
+	}
+	if (!board_usb_present()) {
+		st.last_awake_ms = (uint16_t)MIN(k_uptime_get_32(), 65535U);
+		state_save(&st);
+		board_power_down();     /* does not return on battery */
+	}
+	st.ship = SHIP_OFF;             /* cancelled, or USB came back while switching off */
+	state_save(&st);
+	read_inputs();
+	show_clock(PRESENT_FULL);
+}
+
 /* A button has been pressed. That press only brings up the labels; the next ones do what the labels
  * say. Ends when no button has been pressed for a while, after "Curăță", or when the settings are
  * saved; the clock face is then drawn again, without the labels, ready for the power to go.
  */
-static void session(void)
+static void session(enum screen start)
 {
-	enum screen scr = SCR_FACE;
+	enum screen scr = start;
 	struct ui_settings set = { 0 };
-	bool left_face = false, redraw = true, done = false;
+	bool left_face = false, redraw = true, done = false, switch_off = false;
 	int64_t last_input = k_uptime_get(), last_look = last_input;
+	struct phone_setup from_phone;
 
-	LOG("buttons: labels\n");
 	read_inputs();
 	(void)board_button_presses();
+	if (scr == SCR_SETTINGS) {
+		settings_begin(&set);
+	} else if (scr == SCR_SETUP) {
+		int err = phone_start();
+
+		LOG(err ? "phone setup: Bluetooth error %d\n" : "phone setup: advertising\n", err);
+	}
+	LOG("buttons: %s\n", scr == SCR_FACE ? "labels" : scr == SCR_SETUP ? "phone setup" : "settings");
 	while (!done) {
 		if (redraw) {
 			draw_screen(scr, &set);
@@ -582,16 +776,35 @@ static void session(void)
 					scr = SCR_DETAILS;
 					LOG("buttons: details\n");
 				} else if (pressed & BIT(1)) {
-					scr = SCR_SETTINGS;
-					settings_begin(&set);
-					LOG("buttons: settings\n");
+					scr = SCR_SETUP;
+					int err = phone_start();
+
+					LOG(err ? "phone setup: Bluetooth error %d\n" : "buttons: phone setup, advertising\n", err);
 				} else {
 					done = true;
 					LOG("buttons: full refresh\n");
 				}
 			} else if (scr == SCR_DETAILS) {
-				if (pressed & BIT(2)) {
+				if (pressed & BIT(0)) {
+					scr = SCR_OFF;          /* Off: asks first */
+				} else if (pressed & BIT(2)) {
 					scr = SCR_FACE;
+				}
+			} else if (scr == SCR_OFF) {
+				if (pressed & BIT(0)) {
+					switch_off = done = true;
+					LOG("buttons: switch off\n");
+				} else if (pressed & BIT(2)) {
+					scr = SCR_DETAILS;      /* Cancel */
+				}
+			} else if (scr == SCR_SETUP) {
+				if (pressed & BIT(0)) {         /* Manual: the settings by hand */
+					phone_stop();
+					scr = SCR_SETTINGS;
+					settings_begin(&set);
+					LOG("buttons: settings\n");
+				} else if ((pressed & BIT(2)) && in.time_ok) {
+					done = true;            /* Done: back to the clock */
 				}
 			} else if (pressed & BIT(2)) {
 				if (++set.active == UI_SET_COUNT) {
@@ -604,8 +817,28 @@ static void session(void)
 			redraw = !done;
 			continue;
 		}
+		if (scr == SCR_SETUP) {
+			phone_poll();
+			if (phone_take(&from_phone)) {
+				phone_apply(&from_phone);
+				/* the page reads back that it worked, then hangs up: give it up to 2 s */
+				for (int waited = 0; waited < 2000 && phone_connected(); waited += 20) {
+					k_msleep(20);
+				}
+				left_face = true;       /* from the setup screen to the clock: a full refresh */
+				break;
+			}
+			if (phone_connected() && board_usb_present()) {
+				last_input = now;       /* a phone is busy with the clock */
+			}
+			if (!board_usb_present() && now >= BATTERY_SESSION_END_MS) {
+				LOG("phone setup: the wake timer's minute is nearly over\n");
+				break;
+			}
+		}
 		if (now - last_input >= (scr == SCR_FACE ? LABEL_TIMEOUT_MS :
-					 scr == SCR_DETAILS ? DETAILS_TIMEOUT_MS : SETTINGS_TIMEOUT_MS)) {
+					 scr == SCR_DETAILS || scr == SCR_OFF ? DETAILS_TIMEOUT_MS :
+					 scr == SCR_SETUP ? SETUP_TIMEOUT_MS : SETTINGS_TIMEOUT_MS)) {
 			LOG("buttons: no press, back to the clock\n");
 			break;
 		}
@@ -620,7 +853,12 @@ static void session(void)
 			}
 		}
 	}
+	phone_stop();
 	ui_set_language(st.lang);               /* a language tried in the settings and not saved is dropped */
+	if (switch_off) {
+		ship_enter(false);
+		return;
+	}
 	/* the menus leave more ghosting than a minute's change: clean up after them */
 	show_clock(left_face ? PRESENT_FULL : PRESENT_DRIVE);
 }
@@ -655,7 +893,18 @@ static void usb_idle(enum present_mode *mode)
 			if (line[0] == 'T' && line[1] >= '0' && line[1] <= '9') {
 				uint32_t t = number(&line[1]);
 
-				printk(rtc_set_unix(t) == 0 ? "clock set to %u\n" : "could not set the clock (%u)\n", t);
+				int err = rtc_set_unix(t);
+
+				if (err == 0 && st.time_unset) {
+					st.time_unset = 0;
+					state_save(&st);
+				}
+				printk(err == 0 ? "clock set to %u\n" : "could not set the clock (%u)\n", t);
+				return;
+			}
+			if (strcmp(line, "ship") == 0 || strcmp(line, "off") == 0) {
+				/* ship: switch off as a new clock (for the factory); off: as from the menu */
+				ship_enter(line[0] == 's');
 				return;
 			}
 			if (line[0] == 'f') {
@@ -803,7 +1052,17 @@ int main(void)
 	if (st.lang >= LANG_COUNT) {
 		st.lang = LANG_RO;
 	}
+	if (st.dst_rule >= DST_COUNT) {
+		st.dst_rule = DST_EU;
+	}
 	ui_set_language(st.lang);
+
+	/* Ship mode: a wake of the wake timer switches straight off again; a button or USB switches on */
+	if (st.ship != SHIP_OFF) {
+		ship_check(usb, boot_buttons);
+		mode = PRESENT_FULL;            /* the panel shows the "off" picture */
+		boot_buttons = 0;               /* the press that switched the clock on does not open the menus */
+	}
 	st.wakes++;
 	apply_panel_config();
 
@@ -843,11 +1102,27 @@ int main(void)
 		rtc_alarm_off();                /* on USB the screen follows the minute by polling */
 	}
 	want_session = boot_buttons != 0;       /* a button woke the board */
+	/* A clock that is not set opens phone setup by itself: on USB always, on battery for the first
+	 * STATE_SETUP_BOOTS_NEW wakes of a new board (each wake can listen for about 50 s); after that a
+	 * button press opens it.
+	 */
+	if (!want_session && (lost || st.time_unset) && (usb || st.setup_boots > 0)) {
+		if (!usb) {
+			st.setup_boots--;
+			state_save(&st);
+		}
+		want_session = true;
+	}
 
 	for (;;) {
 		if (want_session) {
 			want_session = false;
-			session();
+			read_inputs();
+			/* set clock: the labels first; clock not set: phone setup, or the settings if BTN0
+			 * ("Manual" on the setup screen) woke the board
+			 */
+			session(in.time_ok ? SCR_FACE : (boot_buttons & BIT(0)) ? SCR_SETTINGS : SCR_SETUP);
+			boot_buttons = 0;
 		} else {
 			if (!board_usb_present()) {
 				wait_if_near_minute();

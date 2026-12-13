@@ -31,7 +31,7 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d);
  * minus are drawn as signs.
  */
 enum ui_label { UI_LABEL_NONE, UI_LABEL_INFO, UI_LABEL_SETTINGS, UI_LABEL_CLEAN, UI_LABEL_OK, UI_LABEL_DONE,
-		UI_LABEL_MINUS, UI_LABEL_PLUS };
+		UI_LABEL_MINUS, UI_LABEL_PLUS, UI_LABEL_MANUAL, UI_LABEL_OFF, UI_LABEL_CANCEL };
 void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum ui_label btn2);
 
 struct ui_details {
@@ -51,6 +51,7 @@ enum { UI_SET_HOUR, UI_SET_MINUTE, UI_SET_DAY, UI_SET_MONTH, UI_SET_YEAR, UI_SET
 struct ui_settings {
 	int hour, min, day, mon, year;
 	int zone;               /* winter offset from UTC, hours */
+	int dst_rule;           /* DST_...: "winter" is written after the zone only if the zone has a summer time */
 	int lang;               /* LANG_RO or LANG_EN; the page itself is drawn in the current language */
 	int active;             /* UI_SET_...: the field the buttons change */
 };
@@ -59,6 +60,18 @@ void ui_draw_settings(uint8_t *frame, const struct ui_settings *s);
 
 /* since: "HH:MM" of the last update, or NULL */
 void ui_draw_battery_empty(uint8_t *frame, const char *since);
+
+/* Phone setup: a QR code of `url` (the setup page, with this clock's name and code), the code itself
+ * for typing in by hand, and `site`, the page's address without the code. The top row is left free
+ * for the button labels.
+ */
+void ui_draw_setup(uint8_t *frame, const char *url, const char *code, const char *site);
+
+/* Ship mode: CONFIRM asks before switching off (labels on top); OWNER is what a clock switched off from
+ * the menu shows, FACTORY what a new clock shows in its box.
+ */
+enum ui_off { UI_OFF_CONFIRM, UI_OFF_OWNER, UI_OFF_FACTORY };
+void ui_draw_off(uint8_t *frame, enum ui_off kind);
 
 /* Battery percentage from its voltage: the "sigmoidal" curve of the BatterySense library, 3.0 to 4.2 V */
 int ui_battery_level(int32_t mv);
