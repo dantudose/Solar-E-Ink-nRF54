@@ -69,6 +69,12 @@
  */
 #define FULL_REFRESH_EVERY 30
 
+/* At or above this temperature inside the case every minute is a full refresh, as on the ESP32
+ * sensor: in the heat the pixels a partial update leaves alone drift gray within minutes (seen in
+ * the sun at 29.5 to 31 degrees, not at 24 to 28). Below it the minutes stay partial, without the flash.
+ */
+#define WARM_MILLI 28000
+
 /* On battery: below the first value the "battery empty" screen goes up and the minute updates stop;
  * they start again above the second. 3.30 V is where the gauge reads 1 %; the gap keeps a tired
  * cell from going back and forth.
@@ -457,6 +463,9 @@ static void show_clock(enum present_mode mode)
 	    (int)in.temp_milli, (int)in.rh_milli, (int)in.mv, in.mv_ok ? ui_battery_level(in.mv) : 0, in.usb ? "  USB" : "");
 	if (st.bthome) {
 		broadcast_readings();           /* goes out while the panel refreshes */
+	}
+	if (in.sensor_ok && in.temp_milli >= WARM_MILLI && memcmp(frame_old, frame_new, EPD_BYTES) != 0) {
+		mode = PRESENT_FULL;            /* warm: the whole screen, every minute */
 	}
 	present(mode);
 	shown_minute = in.utc / 60;

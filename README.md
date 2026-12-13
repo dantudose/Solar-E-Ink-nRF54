@@ -44,6 +44,7 @@ Measured on the first board:
 | --- | --- |
 | Current between updates | about 3 µA from the battery |
 | One update on battery | about 1.8 s powered (0.48 s partial refresh, 0.5 s pause, 0.57 s discharge cycle) |
+| One update at 28 °C or more inside the case | a full refresh every minute (1.75 s panel time), as in the sun the pixels a partial refresh leaves alone drift gray within minutes |
 | Reset to the firmware's first output | 48 ms (475 ms before the bootloader was patched) |
 | Charging | 10 mA into the battery with a bright LED lamp 10 cm from the panel |
 
