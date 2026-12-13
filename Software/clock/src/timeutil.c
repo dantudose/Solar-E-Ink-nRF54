@@ -1,4 +1,6 @@
-/* EU summer-time rule and Romanian date wording ported from LowPowerTemp-main (EuropeanTime.h, RomanianDate.h) */
+/* EU summer-time rule and Romanian date wording ported from LowPowerTemp-main (EuropeanTime.h, RomanianDate.h);
+ * the English wording is this firmware's own.
+ */
 #include "timeutil.h"
 
 #include <stdio.h>
@@ -66,12 +68,14 @@ void local_from_utc(uint32_t t, int std_offset_h, struct civil *local)
 	local->dst = dst;
 }
 
-static const char *const months[] = {
-	"Ian", "Feb", "Mar", "Apr", "Mai", "Iun", "Iul", "Aug", "Sep", "Oct", "Noi", "Dec" };
+static const char *const months[LANG_COUNT][12] = {
+	{ "Ian", "Feb", "Mar", "Apr", "Mai", "Iun", "Iul", "Aug", "Sep", "Oct", "Noi", "Dec" },
+	{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" },
+};
 
-const char *romanian_month(int mon)
+const char *month_name(int mon, int lang)
 {
-	return months[(mon + 11) % 12];
+	return months[lang == LANG_EN ? LANG_EN : LANG_RO][(mon + 11) % 12];
 }
 
 int days_in_month(int year, int mon)
@@ -84,10 +88,15 @@ int days_in_month(int year, int mon)
 	return days[(mon + 11) % 12];
 }
 
-void romanian_date(const struct civil *c, char *text, size_t size)
+void date_text(int wday, int day, int mon, int lang, bool short_day, char *text, size_t size)
 {
-	static const char *const weekdays[] = {
-		"Duminic\x81", "Luni", "Mar\x80i", "Miercuri", "Joi", "Vineri", "S\x7Fmb\x81t\x81" };
+	static const char *const weekdays[LANG_COUNT][2][7] = {
+		{ { "Duminic\x81", "Luni", "Mar\x80i", "Miercuri", "Joi", "Vineri", "S\x7Fmb\x81t\x81" },
+		  { "Dum", "Lun", "Mar", "Mie", "Joi", "Vin", "S\x7Fm" } },
+		{ { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" },
+		  { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" } },
+	};
 
-	snprintf(text, size, "%s, %02d %s", weekdays[c->wday % 7], c->day, romanian_month(c->mon));
+	lang = lang == LANG_EN ? LANG_EN : LANG_RO;
+	snprintf(text, size, "%s, %02d %s", weekdays[lang][short_day ? 1 : 0][((wday % 7) + 7) % 7], day, month_name(mon, lang));
 }

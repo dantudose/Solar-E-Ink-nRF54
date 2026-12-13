@@ -15,7 +15,8 @@
  * The three buttons (in the case's top wall, above the screen) also wake the board. The first press
  * only shows what each button does: labels on the screen under the buttons. They go away again when
  * no button has been pressed for a while. From there: a details page, the settings (time, date,
- * winter timezone) and a full refresh. While the buttons are in use the board stays on.
+ * winter timezone, language: Romanian or English) and a full refresh. While the buttons are in use the
+ * board stays on.
  *
  * Two states stop the clock from showing a time that looks right and is not:
  *  - the RTC has lost power since it was set: the face shows "--:--" until the time is set, with the
@@ -172,8 +173,9 @@ static void print_stats(void)
 	rtc_alarm_state(&fired, &enabled, &minute);
 	int err = rtc_get_unix(&utc, &lost);    /* before the printk: the order its arguments are evaluated in is not defined */
 
-	printk(err == 0 ? "clock %u (UTC)%s, winter timezone UTC%+d\n" :
-	       "clock does not answer (%u)%s, winter timezone UTC%+d\n", utc, lost ? ", not set" : "", st.tz_std_hours);
+	printk(err == 0 ? "clock %u (UTC)%s, winter timezone UTC%+d, language %s\n" :
+	       "clock does not answer (%u)%s, winter timezone UTC%+d, language %s\n", utc, lost ? ", not set" : "",
+	       st.tz_std_hours, st.lang == LANG_EN ? "English" : "Romanian");
 	printk("battery wakes by RTC alarm %u, waited for the minute %u; last battery wake started at second %u; "
 	       "alarm %s for minute %d%s\n", st.n_alarm_wakes, st.n_waited, st.last_wake_second,
 	       enabled ? "armed" : "off", minute, fired ? " (flag set)" : "");
@@ -336,7 +338,9 @@ static void draw_face(void)
 	};
 
 	snprintk(d.time, sizeof(d.time), "%02d:%02d", in.lt.hour, in.lt.min);
-	romanian_date(&in.lt, d.date, sizeof(d.date));
+	d.wday = in.lt.wday;
+	d.day = in.lt.day;
+	d.mon = in.lt.mon;
 	ui_draw_clock(frame_new, &d);
 }
 
@@ -441,7 +445,7 @@ static void draw_screen(enum screen scr, const struct ui_settings *set)
 {
 	if (scr == SCR_FACE) {
 		draw_face();
-		ui_draw_labels(frame_new, "Info", "Setări", "Curăță");
+		ui_draw_labels(frame_new, UI_LABEL_INFO, UI_LABEL_SETTINGS, UI_LABEL_CLEAN);
 	} else if (scr == SCR_DETAILS) {
 		struct civil built;
 		struct ui_details d = {
@@ -457,10 +461,10 @@ static void draw_screen(enum screen scr, const struct ui_settings *set)
 		d.build_mon = built.mon;
 		d.build_day = built.day;
 		ui_draw_details(frame_new, &d);
-		ui_draw_labels(frame_new, NULL, NULL, "OK");
+		ui_draw_labels(frame_new, UI_LABEL_NONE, UI_LABEL_NONE, UI_LABEL_OK);
 	} else {
 		ui_draw_settings(frame_new, set);
-		ui_draw_labels(frame_new, "-", "+", set->active == UI_SET_COUNT - 1 ? "Gata" : "OK");
+		ui_draw_labels(frame_new, UI_LABEL_MINUS, UI_LABEL_PLUS, set->active == UI_SET_COUNT - 1 ? UI_LABEL_DONE : UI_LABEL_OK);
 	}
 }
 
@@ -473,7 +477,7 @@ static void settings_begin(struct ui_settings *s)
 		local_from_utc(BUILD_UNIX_TIME, st.tz_std_hours, &lt);
 	}
 	*s = (struct ui_settings){ .hour = lt.hour, .min = lt.min, .day = lt.day, .mon = lt.mon, .year = lt.year,
-				   .zone = st.tz_std_hours, .active = UI_SET_HOUR };
+				   .zone = st.tz_std_hours, .lang = st.lang, .active = UI_SET_HOUR };
 }
 
 static void settings_step(struct ui_settings *s, int dir)
@@ -497,8 +501,13 @@ static void settings_step(struct ui_settings *s, int dir)
 	case UI_SET_YEAR:
 		s->year = CLAMP(s->year + dir, 2025, 2099);
 		break;
-	default:
+	case UI_SET_ZONE:
 		s->zone = s->zone + dir > 14 ? -12 : (s->zone + dir < -12 ? 14 : s->zone + dir);
+		break;
+	default:
+		/* the language: the settings page follows at once, the rest when it is saved */
+		s->lang = (s->lang + LANG_COUNT + dir) % LANG_COUNT;
+		ui_set_language(s->lang);
 		break;
 	}
 	s->day = MIN(s->day, days_in_month(s->year, s->mon));
@@ -515,6 +524,7 @@ static void settings_apply(const struct ui_settings *s)
 		utc -= 3600U;
 	}
 	st.tz_std_hours = (int8_t)s->zone;
+	st.lang = (uint8_t)s->lang;
 	state_save(&st);
 	/* Not inside LOG(): its arguments are evaluated only while the console is on, so on battery the
 	 * clock was never written (the timezone above was).
@@ -610,6 +620,7 @@ static void session(void)
 			}
 		}
 	}
+	ui_set_language(st.lang);               /* a language tried in the settings and not saved is dropped */
 	/* the menus leave more ghosting than a minute's change: clean up after them */
 	show_clock(left_face ? PRESENT_FULL : PRESENT_DRIVE);
 }
@@ -789,6 +800,10 @@ int main(void)
 		console_start();
 	}
 	state_load(&st);
+	if (st.lang >= LANG_COUNT) {
+		st.lang = LANG_RO;
+	}
+	ui_set_language(st.lang);
 	st.wakes++;
 	apply_panel_config();
 

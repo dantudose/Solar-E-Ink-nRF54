@@ -10,7 +10,7 @@
 struct ui_clock {
 	bool time_ok;           /* false: the clock is not set; "--:--" and a hint are drawn instead */
 	char time[6];           /* "HH:MM" */
-	char date[24];          /* from romanian_date() */
+	int wday, day, mon;     /* the date under it: weekday (0 = Sunday), day, month 1..12 */
 	bool temp_ok;
 	int32_t temp_milli;     /* thousandths of a degree Celsius */
 	bool rh_ok;
@@ -21,12 +21,18 @@ struct ui_clock {
 	bool radio_connected;
 };
 
+/* The language of every screen: LANG_RO (the default) or LANG_EN, see timeutil.h */
+void ui_set_language(int lang);
+
 void ui_draw_clock(uint8_t *frame, const struct ui_clock *d);
 
 /* Labels for the three buttons, drawn over the top of whatever the frame holds, each under its
- * button (BTN0, BTN1, BTN2 from left to right). NULL: no label. "+" and "-" are drawn as signs.
+ * button (BTN0, BTN1, BTN2 from left to right). The words come from the current language; plus and
+ * minus are drawn as signs.
  */
-void ui_draw_labels(uint8_t *frame, const char *btn0, const char *btn1, const char *btn2);
+enum ui_label { UI_LABEL_NONE, UI_LABEL_INFO, UI_LABEL_SETTINGS, UI_LABEL_CLEAN, UI_LABEL_OK, UI_LABEL_DONE,
+		UI_LABEL_MINUS, UI_LABEL_PLUS };
+void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum ui_label btn2);
 
 struct ui_details {
 	bool battery_ok;
@@ -40,11 +46,12 @@ struct ui_details {
 
 void ui_draw_details(uint8_t *frame, const struct ui_details *d);
 
-enum { UI_SET_HOUR, UI_SET_MINUTE, UI_SET_DAY, UI_SET_MONTH, UI_SET_YEAR, UI_SET_ZONE, UI_SET_COUNT };
+enum { UI_SET_HOUR, UI_SET_MINUTE, UI_SET_DAY, UI_SET_MONTH, UI_SET_YEAR, UI_SET_ZONE, UI_SET_LANG, UI_SET_COUNT };
 
 struct ui_settings {
 	int hour, min, day, mon, year;
 	int zone;               /* winter offset from UTC, hours */
+	int lang;               /* LANG_RO or LANG_EN; the page itself is drawn in the current language */
 	int active;             /* UI_SET_...: the field the buttons change */
 };
 

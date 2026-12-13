@@ -15,7 +15,7 @@
 #define STATE_F_PENDING 0x02            /* a display update was started and not confirmed */
 
 struct ui_state {
-	uint8_t magic[4];               /* "SEU2" */
+	uint8_t magic[4];               /* "SEU3" */
 	uint8_t flags;
 	int8_t tz_std_hours;            /* winter offset from UTC */
 	uint8_t partial_mode;           /* EPD_PARTIAL_...: how a partial refresh ends */
@@ -36,6 +36,7 @@ struct ui_state {
 	uint16_t range_day;             /* local day (days since 1970) of the ranges below; 0 = none yet */
 	int16_t temp_min_c10, temp_max_c10;     /* that day's lowest and highest temperature, tenths of a degree */
 	uint8_t rh_min, rh_max;         /* and humidity, percent */
+	uint8_t lang;                   /* LANG_RO or LANG_EN (timeutil.h). New in "SEU3"; everything above is as in "SEU2" */
 	uint16_t crc16;
 } __packed;
 

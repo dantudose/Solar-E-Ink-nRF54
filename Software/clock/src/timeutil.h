@@ -1,4 +1,4 @@
-/* Calendar arithmetic without libc: UTC seconds <-> date, EU summer time, Romanian date text */
+/* Calendar arithmetic without libc: UTC seconds <-> date, EU summer time, date text in Romanian and English */
 #ifndef TIMEUTIL_H
 #define TIMEUTIL_H
 
@@ -21,9 +21,14 @@ uint32_t unix_from_civil(int year, int mon, int day, int hour, int min, int sec)
 /* Local time in a zone that follows EU summer time; std_offset_h is the winter offset from UTC */
 void local_from_utc(uint32_t t, int std_offset_h, struct civil *local);
 
-/* "Sâmbătă, 14 Noi", already in the date font's character codes (0x7F â, 0x80 ț, 0x81 ă) */
-void romanian_date(const struct civil *c, char *text, size_t size);
-const char *romanian_month(int mon);            /* "Ian" .. "Dec" for 1..12 */
+/* The languages of the screens */
+enum { LANG_RO, LANG_EN, LANG_COUNT };
+
+/* "Sâmbătă, 14 Noi" or "Saturday, 14 Nov", already in the fonts' character codes (0x7F â, 0x80 ț,
+ * 0x81 ă). short_day: the weekday in three letters. wday 0 = Sunday, mon 1..12.
+ */
+void date_text(int wday, int day, int mon, int lang, bool short_day, char *text, size_t size);
+const char *month_name(int mon, int lang);      /* "Ian" .. "Dec" or "Jan" .. "Dec" for 1..12 */
 int days_in_month(int year, int mon);
 
 #endif

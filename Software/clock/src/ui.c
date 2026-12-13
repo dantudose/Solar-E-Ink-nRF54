@@ -66,6 +66,38 @@ static const char *ro(const char *utf8)
 	return out;
 }
 
+/* Every word on the screens, in both languages. The fonts have no î, ș or accented capitals, so the
+ * Romanian wording is chosen to do without them.
+ */
+enum { T_NOT_SET, T_INFO, T_SETTINGS_BUTTON, T_CLEAN, T_OK, T_DONE,
+       T_DETAILS, T_BATTERY, T_TEMP_TODAY, T_RH_TODAY, T_FIRMWARE,
+       T_SETTINGS, T_TIME, T_DATE, T_ZONE, T_WINTER, T_LANGUAGE, T_HINT_NEXT, T_HINT_SAVE,
+       T_EMPTY, T_EMPTY_HINT_1, T_EMPTY_HINT_2, T_STOPPED_AT, T_COUNT };
+
+static const char *const texts[LANG_COUNT][T_COUNT] = {
+	[LANG_RO] = {
+		"Ora nu este setată", "Info", "Setări", "Curăță", "OK", "Gata",
+		"Detalii", "Baterie", "Temp. azi", "Umid. azi", "Firmware",
+		"Setări", "Ora", "Data", "Fus orar", "iarna", "Limba", "OK trece la câmpul următor", "Gata salvează",
+		"Baterie descărcată", "Puneți ceasul la lumină", "sau conectați un cablu USB.", "Oprit la",
+	},
+	[LANG_EN] = {
+		"Time is not set", "Info", "Setup", "Clean", "OK", "Done",
+		"Details", "Battery", "Temp. today", "Humid. today", "Firmware",
+		"Settings", "Time", "Date", "Time zone", "winter", "Language", "OK moves to the next field", "Done saves",
+		"Battery empty", "Put the clock in the light", "or connect a USB cable.", "Stopped at",
+	},
+};
+static const char *const language_name[LANG_COUNT] = { "Română", "English" };  /* each in its own language */
+static int lang = LANG_RO;
+
+#define T(id) ro(texts[lang][id])
+
+void ui_set_language(int language)
+{
+	lang = language == LANG_EN ? LANG_EN : LANG_RO;
+}
+
 /* The visible glyphs centred on cx */
 static void centered_at(const char *text, int cx, int baseline)
 {
@@ -235,15 +267,30 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d)
 
 	draw_time(d->time, d->time_ok);
 	gfx_font(&Roboto_Regular22pt7b);
-	centered(d->time_ok ? d->date : ro("Ora nu este setată"), DATE_BASELINE);
+	if (d->time_ok) {
+		char date[24];
+		int left, top, width, height;
+
+		date_text(d->wday, d->day, d->mon, lang, false, date, sizeof(date));
+		gfx_text_bounds(date, &left, &top, &width, &height);
+		if (width > EPD_W - 2 * MARGIN) {
+			/* wider than the rule under it ("Wednesday, 28 May"): the weekday in three letters */
+			date_text(d->wday, d->day, d->mon, lang, true, date, sizeof(date));
+		}
+		centered(date, DATE_BASELINE);
+	} else {
+		centered(T(T_NOT_SET), DATE_BASELINE);
+	}
 
 	gfx_hline(MARGIN, RULE_Y, EPD_W - 2 * MARGIN);
 	draw_readings(d);
 }
 
-void ui_draw_labels(uint8_t *frame, const char *btn0, const char *btn1, const char *btn2)
+void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum ui_label btn2)
 {
-	const char *const label[3] = { btn0, btn1, btn2 };
+	static const int word[] = { [UI_LABEL_INFO] = T_INFO, [UI_LABEL_SETTINGS] = T_SETTINGS_BUTTON,
+				    [UI_LABEL_CLEAN] = T_CLEAN, [UI_LABEL_OK] = T_OK, [UI_LABEL_DONE] = T_DONE };
+	const enum ui_label label[3] = { btn0, btn1, btn2 };
 
 	gfx_target(frame);
 	gfx_ink(0);
@@ -252,20 +299,20 @@ void ui_draw_labels(uint8_t *frame, const char *btn0, const char *btn1, const ch
 	for (int i = 0; i < 3; i++) {
 		int cx = button_x[i];
 
-		if (label[i] == NULL) {
+		if (label[i] == UI_LABEL_NONE) {
 			continue;
 		}
 		/* a tab hanging from the top edge: the upper corners are off the screen */
 		gfx_fill_round_rect(cx - TAB_W / 2, -8, TAB_W, TAB_H + 8, 7);
 		gfx_ink(0);
-		if (strcmp(label[i], "+") == 0 || strcmp(label[i], "-") == 0) {
+		if (label[i] == UI_LABEL_PLUS || label[i] == UI_LABEL_MINUS) {
 			gfx_fill_rect(cx - 7, 11, 15, 3);
-			if (label[i][0] == '+') {
+			if (label[i] == UI_LABEL_PLUS) {
 				gfx_fill_rect(cx - 1, 5, 3, 15);
 			}
 		} else {
 			gfx_font(&Roboto_Regular9pt_ro);
-			centered_at(ro(label[i]), cx, 18);
+			centered_at(T(word[label[i]]), cx, 18);
 		}
 		gfx_ink(1);
 	}
@@ -273,18 +320,18 @@ void ui_draw_labels(uint8_t *frame, const char *btn0, const char *btn1, const ch
 
 /* ---------------------------------------------------------------- details */
 
-static void title(const char *utf8)
+static void title(int text, int baseline)
 {
 	gfx_font(&Roboto_Regular22pt7b);
-	centered(ro(utf8), 76);
-	gfx_hline(MARGIN, 90, EPD_W - 2 * MARGIN);
+	centered(T(text), baseline);
+	gfx_hline(MARGIN, baseline + 14, EPD_W - 2 * MARGIN);
 }
 
-static void caption(const char *utf8, int baseline)
+static void caption(int text, int baseline)
 {
 	gfx_font(&Roboto_Regular9pt_ro);
 	gfx_cursor(MARGIN, baseline);
-	gfx_print(ro(utf8));
+	gfx_print(T(text));
 	gfx_font(&Roboto_Regular17pt7b);
 }
 
@@ -300,9 +347,9 @@ void ui_draw_details(uint8_t *frame, const struct ui_details *d)
 
 	gfx_target(frame);
 	gfx_clear();
-	title("Detalii");
+	title(T_DETAILS, 76);
 
-	caption("Baterie", 130);
+	caption(T_BATTERY, 130);
 	if (d->battery_ok) {
 		snprintf(text, sizeof(text), "%d.%02d V   %d%%", (int)(d->battery_mv / 1000),
 			 (int)(d->battery_mv % 1000) / 10, CLAMP(d->battery_level, 0, 100));
@@ -311,7 +358,7 @@ void ui_draw_details(uint8_t *frame, const struct ui_details *d)
 	}
 	value(text, 130);
 
-	caption("Temp. azi", 172);
+	caption(T_TEMP_TODAY, 172);
 	if (d->range_ok) {
 		format_tenths(d->temp_min_milli, low, sizeof(low));
 		format_tenths(d->temp_max_milli, high, sizeof(high));
@@ -321,7 +368,7 @@ void ui_draw_details(uint8_t *frame, const struct ui_details *d)
 		value("--", 172);
 	}
 
-	caption("Umid. azi", 214);
+	caption(T_RH_TODAY, 214);
 	if (d->range_ok) {
 		snprintf(text, sizeof(text), "%d ... %d%%", d->rh_min, d->rh_max);
 	} else {
@@ -329,8 +376,8 @@ void ui_draw_details(uint8_t *frame, const struct ui_details *d)
 	}
 	value(text, 214);
 
-	caption("Firmware", 256);
-	snprintf(text, sizeof(text), "%d %s %d", d->build_day, romanian_month(d->build_mon), d->build_year);
+	caption(T_FIRMWARE, 256);
+	snprintf(text, sizeof(text), "%d %s %d", d->build_day, month_name(d->build_mon, lang), d->build_year);
 	value(text, 256);
 }
 
@@ -342,7 +389,7 @@ static int field(const char *text, int x, int baseline, bool active)
 	int w = gfx_text_width(text);
 
 	if (active) {
-		gfx_fill_round_rect(x - 6, baseline - 38, w + 12, 49, 6);
+		gfx_fill_round_rect(x - 6, baseline - 36, w + 12, 46, 6);       /* fits between rows 44 px apart */
 		gfx_ink(0);
 	}
 	gfx_cursor(x, baseline);
@@ -353,44 +400,49 @@ static int field(const char *text, int x, int baseline, bool active)
 
 void ui_draw_settings(uint8_t *frame, const struct ui_settings *s)
 {
+	enum { TITLE = 68, ROW_TIME = 122, ROW_DATE = 166, ROW_ZONE = 210, ROW_LANG = 254, HINT = 288 };
 	const int x0 = 118;
 	char text[12];
 	int x;
 
 	gfx_target(frame);
 	gfx_clear();
-	title("Setări");
+	title(T_SETTINGS, TITLE);
 
-	caption("Ora", 138);
+	caption(T_TIME, ROW_TIME);
 	gfx_font(&Roboto_Regular22pt7b);
 	snprintf(text, sizeof(text), "%02d", s->hour);
-	x = field(text, x0, 138, s->active == UI_SET_HOUR);
-	x = field(":", x + 6, 138, false);
+	x = field(text, x0, ROW_TIME, s->active == UI_SET_HOUR);
+	x = field(":", x + 6, ROW_TIME, false);
 	snprintf(text, sizeof(text), "%02d", s->min);
-	field(text, x + 6, 138, s->active == UI_SET_MINUTE);
+	field(text, x + 6, ROW_TIME, s->active == UI_SET_MINUTE);
 
-	caption("Data", 190);
+	caption(T_DATE, ROW_DATE);
 	gfx_font(&Roboto_Regular22pt7b);
 	snprintf(text, sizeof(text), "%d", s->day);
-	x = field(text, x0, 190, s->active == UI_SET_DAY);
-	x = field(romanian_month(s->mon), x + 14, 190, s->active == UI_SET_MONTH);
+	x = field(text, x0, ROW_DATE, s->active == UI_SET_DAY);
+	x = field(month_name(s->mon, lang), x + 14, ROW_DATE, s->active == UI_SET_MONTH);
 	snprintf(text, sizeof(text), "%d", s->year);
-	field(text, x + 14, 190, s->active == UI_SET_YEAR);
+	field(text, x + 14, ROW_DATE, s->active == UI_SET_YEAR);
 
-	caption("Fus orar", 242);
+	caption(T_ZONE, ROW_ZONE);
 	gfx_font(&Roboto_Regular22pt7b);
 	if (s->zone == 0) {
 		snprintf(text, sizeof(text), "UTC");
 	} else {
 		snprintf(text, sizeof(text), "UTC%+d", s->zone);
 	}
-	x = field(text, x0, 242, s->active == UI_SET_ZONE);
+	x = field(text, x0, ROW_ZONE, s->active == UI_SET_ZONE);
 	gfx_font(&Roboto_Regular9pt_ro);
-	gfx_cursor(x + 14, 242);
-	gfx_print(ro("iarna"));
+	gfx_cursor(x + 14, ROW_ZONE);
+	gfx_print(T(T_WINTER));
+
+	caption(T_LANGUAGE, ROW_LANG);
+	gfx_font(&Roboto_Regular22pt7b);
+	field(ro(language_name[s->lang == LANG_EN ? LANG_EN : LANG_RO]), x0, ROW_LANG, s->active == UI_SET_LANG);
 
 	gfx_font(&Roboto_Regular9pt_ro);
-	centered(ro(s->active == UI_SET_COUNT - 1 ? "OK salvează" : "OK trece la câmpul următor"), 284);
+	centered(T(s->active == UI_SET_COUNT - 1 ? T_HINT_SAVE : T_HINT_NEXT), HINT);
 }
 
 /* ---------------------------------------------------------------- battery empty */
@@ -410,12 +462,12 @@ void ui_draw_battery_empty(uint8_t *frame, const char *since)
 	gfx_fill_round_rect(x + 13, y + 13, 12, 46, 3);                 /* what is left */
 
 	gfx_font(&Roboto_Regular22pt7b);
-	centered(ro("Baterie descărcată"), 174);
+	centered(T(T_EMPTY), 174);
 	gfx_font(&Roboto_Regular9pt_ro);
-	centered(ro("Puneți ceasul la lumină"), 208);
-	centered(ro("sau conectați un cablu USB."), 230);
+	centered(T(T_EMPTY_HINT_1), 208);
+	centered(T(T_EMPTY_HINT_2), 230);
 	if (since != NULL) {
-		snprintf(text, sizeof(text), "Oprit la %s", since);
+		snprintf(text, sizeof(text), "%s %s", T(T_STOPPED_AT), since);
 		centered(text, 276);
 	}
 }

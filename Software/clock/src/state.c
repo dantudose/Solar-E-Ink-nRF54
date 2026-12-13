@@ -15,12 +15,26 @@ static uint16_t record_crc(const struct ui_state *s)
 
 bool state_load(struct ui_state *s)
 {
-	if (fram_read(STATE_AT, (uint8_t *)s, sizeof(*s)) == 0 && memcmp(s->magic, "SEU2", 4) == 0 &&
-	    s->crc16 == record_crc(s)) {
+	bool read_ok = fram_read(STATE_AT, (uint8_t *)s, sizeof(*s)) == 0;
+
+	if (read_ok && memcmp(s->magic, "SEU3", 4) == 0 && s->crc16 == record_crc(s)) {
 		return true;
 	}
+	/* A record of the firmware before the language setting: the same fields, with its checksum
+	 * where the language now is. Keep it (time zone, panel settings, statistics); Romanian as before.
+	 */
+	if (read_ok && memcmp(s->magic, "SEU2", 4) == 0) {
+		const uint8_t *raw = (const uint8_t *)s;
+		size_t old_len = offsetof(struct ui_state, lang);
+
+		if ((uint16_t)(raw[old_len] | raw[old_len + 1] << 8) == crc16_itu_t(0xFFFF, raw, old_len)) {
+			memcpy(s->magic, "SEU3", 4);
+			s->lang = 0;
+			return true;
+		}
+	}
 	memset(s, 0, sizeof(*s));
-	memcpy(s->magic, "SEU2", 4);
+	memcpy(s->magic, "SEU3", 4);
 	s->tz_std_hours = 2;                    /* Romania: EET in winter */
 	s->partial_mode = EPD_PARTIAL_STOCK_THEN_DISCHARGE;
 	s->partial_hold_20ms = 25;              /* 500 ms: the combination that was clean on battery */
