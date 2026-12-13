@@ -116,7 +116,7 @@ Every five minutes the clock stores its readings in the FRAM: temperature, humid
 
 - Each entry is 8 bytes and carries its own time, so a gap (the clock switched off, the battery empty) stays a gap in the graph. The clock goes on storing the battery voltage while it waits on an empty battery, so the graph shows it recover in the light.
 - `clock/src/fram_map.h` gives every part of the FRAM its place, and the build stops if two of them overlap. An entry is written before the header that counts it, and the header is kept in two copies, so a power cut loses at most the newest entry. The bring-up firmware keeps its data inside the frame area, which the clock redraws anyway.
-- Setting the clock moves the history by the same correction, so each reading keeps the time it was shown at. Switching off as a new clock (`ship`) clears it.
+- Setting the clock moves the history by the same correction, so no reading ends up in the future and the newest stays about as recent as it was (to 5 minutes). Switching off as a new clock (`ship`) clears it.
 - Console: `H` prints the end of the history, `Hclear` empties it, `Hdemo` fills it with a made-up week for a look at the graphs.
 - Cost: about 1 to 2 ms more per wake (estimated, not measured). Each graph is drawn with a full refresh, about 1.75 s.
 
