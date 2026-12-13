@@ -18,6 +18,7 @@ struct phone_setup {
 	int8_t std_offset_h;            /* standard (winter) offset from UTC */
 	uint8_t dst_rule;               /* DST_... (timeutil.h) */
 	uint8_t lang;                   /* LANG_... (timeutil.h) */
+	int8_t bthome;                  /* 1: broadcast the readings, 0: do not, -1: not sent (leave as it is) */
 };
 
 /* This clock's name suffix ("A1B2") and code ("4821"), both derived from the chip's device ID */

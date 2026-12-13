@@ -18,12 +18,12 @@ bool state_load(struct ui_state *s)
 {
 	bool read_ok = fram_read(STATE_AT, (uint8_t *)s, sizeof(*s)) == 0;
 
-	if (read_ok && memcmp(s->magic, "SEU5", 4) == 0 && s->crc16 == record_crc(s)) {
+	if (read_ok && memcmp(s->magic, "SEU6", 4) == 0 && s->crc16 == record_crc(s)) {
 		return true;
 	}
 	/* A record of an earlier firmware is this one cut short before the fields added since, followed
 	 * by its checksum. Keep it (time zone, panel settings, statistics); the new fields start at 0:
-	 * Romanian, EU summer time, no automatic setup, not in ship mode.
+	 * Romanian, EU summer time, no automatic setup, not in ship mode, no Bluetooth broadcast.
 	 */
 	static const struct {
 		char magic[5];
@@ -32,6 +32,7 @@ bool state_load(struct ui_state *s)
 		{ "SEU2", offsetof(struct ui_state, lang) },
 		{ "SEU3", offsetof(struct ui_state, dst_rule) },
 		{ "SEU4", offsetof(struct ui_state, ship) },
+		{ "SEU5", offsetof(struct ui_state, bthome) },
 	};
 	const uint8_t *raw = (const uint8_t *)s;
 
@@ -41,12 +42,12 @@ bool state_load(struct ui_state *s)
 		if (memcmp(s->magic, older[i].magic, 4) == 0 &&
 		    (uint16_t)(raw[len] | raw[len + 1] << 8) == crc16_itu_t(0xFFFF, raw, len)) {
 			memset((uint8_t *)s + len, 0, offsetof(struct ui_state, crc16) - len);
-			memcpy(s->magic, "SEU5", 4);
+			memcpy(s->magic, "SEU6", 4);
 			return true;
 		}
 	}
 	memset(s, 0, sizeof(*s));
-	memcpy(s->magic, "SEU5", 4);
+	memcpy(s->magic, "SEU6", 4);
 	s->setup_boots = STATE_SETUP_BOOTS_NEW;
 	s->tz_std_hours = 2;                    /* Romania: EET in winter */
 	s->partial_mode = EPD_PARTIAL_STOCK_THEN_DISCHARGE;

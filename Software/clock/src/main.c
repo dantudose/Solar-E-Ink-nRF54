@@ -38,8 +38,9 @@
  * battery-empty screen until the next minute, q switches the console output off and on again, so
  * the code runs as it does on battery, and "ship" / "off" switch off into ship mode).
  *
- * The radio sends the readings at every minute update as a BTHome broadcast (bthome.c), while the
- * display refreshes, and runs the setup service while phone setup is open (phone.c).
+ * The radio sends the readings at every minute update as a BTHome broadcast (bthome.c) while the
+ * display refreshes, if that is switched on in the settings (off out of the box), and runs the setup
+ * service while phone setup is open (phone.c).
  */
 #include <string.h>
 #include <zephyr/device.h>
@@ -196,8 +197,14 @@ static void print_stats(void)
 	char name[5], code[5];
 
 	phone_ids(name, code);
-	printk("phone setup: Solar E-Ink %s, code %s, https://%s/#%s-%s\n", name, code, PHONE_SETUP_SITE, name, code);
-	printk("BTHome: broadcasting as %s at every update%s\n", ble_name(), bthome_last_error() ? " (last start failed)" : "");
+	printk("phone setup: Solar E-Ink %s, code %s, https://%s/#%s-%s-%d\n", name, code, PHONE_SETUP_SITE, name, code,
+	       st.bthome ? 1 : 0);
+	if (st.bthome) {
+		printk("BTHome: on, broadcasting as %s at every update%s\n", ble_name(),
+		       bthome_last_error() ? " (last start failed)" : "");
+	} else {
+		printk("BTHome: off (Settings, Bluetooth)\n");
+	}
 	printk("ship mode: %s; %u wakes switched off again in ship mode%s\n",
 	       st.ship == SHIP_FACTORY ? "on, as new" : st.ship == SHIP_OWNER ? "on" : "off", st.n_ship_wakes,
 	       st.time_unset ? "; the time was cleared and is not set yet" : "");
@@ -377,7 +384,8 @@ static void draw_setup(void)
 	char name[5], code[5], url[80];
 
 	phone_ids(name, code);
-	snprintk(url, sizeof(url), "https://%s/#%s-%s", PHONE_SETUP_SITE, name, code);
+	/* the page shows the broadcast switch as the clock has it (the last part), and sends it back */
+	snprintk(url, sizeof(url), "https://%s/#%s-%s-%d", PHONE_SETUP_SITE, name, code, st.bthome ? 1 : 0);
 	ui_draw_setup(frame_new, url, code, PHONE_SETUP_SITE);
 	ui_draw_labels(frame_new, UI_LABEL_MANUAL, UI_LABEL_NONE, in.time_ok ? UI_LABEL_DONE : UI_LABEL_NONE);
 }
@@ -446,7 +454,9 @@ static void show_clock(enum present_mode mode)
 	}
 	LOG("%02d:%02d%s  %d mC  %d m%%RH  battery %d mV (%d %%)%s\n", in.lt.hour, in.lt.min, in.time_ok ? "" : " (not set)",
 	    (int)in.temp_milli, (int)in.rh_milli, (int)in.mv, in.mv_ok ? ui_battery_level(in.mv) : 0, in.usb ? "  USB" : "");
-	broadcast_readings();                   /* goes out while the panel refreshes */
+	if (st.bthome) {
+		broadcast_readings();           /* goes out while the panel refreshes */
+	}
 	present(mode);
 	shown_minute = in.utc / 60;
 }
@@ -552,7 +562,8 @@ static void settings_begin(struct ui_settings *s)
 		local_from_utc(BUILD_UNIX_TIME, st.tz_std_hours, st.dst_rule, &lt);
 	}
 	*s = (struct ui_settings){ .hour = lt.hour, .min = lt.min, .day = lt.day, .mon = lt.mon, .year = lt.year,
-				   .zone = st.tz_std_hours, .dst_rule = st.dst_rule, .lang = st.lang, .active = UI_SET_HOUR };
+				   .zone = st.tz_std_hours, .dst_rule = st.dst_rule, .lang = st.lang, .bthome = st.bthome,
+				   .active = UI_SET_HOUR };
 	settings_at_open = *s;
 }
 
@@ -580,10 +591,13 @@ static void settings_step(struct ui_settings *s, int dir)
 	case UI_SET_ZONE:
 		s->zone = s->zone + dir > 14 ? -12 : (s->zone + dir < -12 ? 14 : s->zone + dir);
 		break;
-	default:
-		/* the language: the settings page follows at once, the rest when it is saved */
+	case UI_SET_LANG:
+		/* the settings page follows at once, the rest when it is saved */
 		s->lang = (s->lang + LANG_COUNT + dir) % LANG_COUNT;
 		ui_set_language(s->lang);
+		break;
+	default:
+		s->bthome = !s->bthome;
 		break;
 	}
 	s->day = MIN(s->day, days_in_month(s->year, s->mon));
@@ -616,9 +630,13 @@ static void settings_apply(const struct ui_settings *s)
 	}
 	st.tz_std_hours = (int8_t)s->zone;
 	st.lang = (uint8_t)s->lang;
+	st.bthome = s->bthome ? 1 : 0;
 	st.setup_boots = 0;
 	st.time_unset = 0;
 	state_save(&st);
+	if (!st.bthome) {
+		bthome_stop();                  /* on USB the last readings would otherwise go on being sent */
+	}
 	if (!write) {
 		LOG("buttons: settings saved, the clock left running\n");
 		return;
@@ -638,15 +656,18 @@ static void phone_apply(const struct phone_setup *p)
 	st.tz_std_hours = p->std_offset_h;
 	st.dst_rule = p->dst_rule;
 	st.lang = p->lang;
+	if (p->bthome >= 0) {
+		st.bthome = (uint8_t)p->bthome;
+	}
 	st.setup_boots = 0;
 	st.time_unset = 0;
 	state_save(&st);
 	ui_set_language(st.lang);
 	int err = rtc_set_unix(p->utc);
 
-	LOG(err == 0 ? "phone: clock set to %u, standard time UTC%+d, summer-time rule %u, language %u\n" :
-	    "phone: could not set the clock (%u, UTC%+d, rule %u, language %u)\n", p->utc, p->std_offset_h,
-	    p->dst_rule, p->lang);
+	LOG(err == 0 ? "phone: clock set to %u, standard time UTC%+d, summer-time rule %u, language %u, BTHome %d\n" :
+	    "phone: could not set the clock (%u, UTC%+d, rule %u, language %u, BTHome %d)\n", p->utc, p->std_offset_h,
+	    p->dst_rule, p->lang, p->bthome);
 }
 
 /* ---------------------------------------------------------------- ship mode */
@@ -712,6 +733,7 @@ static void ship_enter(bool factory)
 		st.tz_std_hours = 2;
 		st.dst_rule = DST_EU;
 		st.lang = LANG_RO;
+		st.bthome = 0;                  /* out of the box the clock broadcasts nothing */
 		st.time_unset = 1;
 		st.setup_boots = STATE_SETUP_BOOTS_NEW;
 		st.range_day = 0;

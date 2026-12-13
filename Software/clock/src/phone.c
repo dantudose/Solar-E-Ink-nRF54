@@ -28,10 +28,12 @@
  *   4  UTC, seconds since 1970, 32 bits
  *   8  standard (winter) offset from UTC in hours, signed
  *   9  summer-time rule: 0 EU, 1 none, 2 US
- * "status" then reads as one byte: one of the STATUS_ values.
+ *  10  format 2 only: broadcast the readings for Home Assistant (BTHome), 0 or 1
+ * "status" then reads as one byte: one of the STATUS_ values. Format 1 (10 bytes) leaves the broadcast
+ * as it is; the page sends it when the address it was opened with does not say what the clock has.
  */
-#define SETUP_LEN    10
-#define SETUP_FORMAT 1
+#define SETUP_LEN_1  10
+#define SETUP_LEN_2  11
 #define UTC_EARLIEST 1735689600U        /* 2025-01-01: anything older is not a phone's clock */
 enum { STATUS_NONE, STATUS_OK, STATUS_WRONG_CODE, STATUS_BAD_VALUE };
 
@@ -77,10 +79,10 @@ static ssize_t write_setup(struct bt_conn *conn, const struct bt_gatt_attr *attr
 	ARG_UNUSED(conn);
 	ARG_UNUSED(attr);
 	ARG_UNUSED(flags);
-	if (offset != 0 || len != SETUP_LEN) {
+	if (offset != 0 || (len != SETUP_LEN_1 && len != SETUP_LEN_2)) {
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
 	}
-	if (p[0] != SETUP_FORMAT) {
+	if (p[0] != (len == SETUP_LEN_1 ? 1 : 2)) {
 		status = STATUS_BAD_VALUE;
 		return len;
 	}
@@ -90,10 +92,11 @@ static ssize_t write_setup(struct bt_conn *conn, const struct bt_gatt_attr *attr
 	}
 	struct phone_setup s = {
 		.utc = sys_get_le32(&p[4]), .std_offset_h = (int8_t)p[8], .dst_rule = p[9], .lang = p[1],
+		.bthome = len == SETUP_LEN_2 ? (int8_t)p[10] : -1,
 	};
 
 	if (s.lang >= LANG_COUNT || s.dst_rule >= DST_COUNT || s.std_offset_h < -12 || s.std_offset_h > 14 ||
-	    s.utc < UTC_EARLIEST) {
+	    s.utc < UTC_EARLIEST || s.bthome > 1 || (len == SETUP_LEN_2 && s.bthome < 0)) {
 		status = STATUS_BAD_VALUE;
 		return len;
 	}

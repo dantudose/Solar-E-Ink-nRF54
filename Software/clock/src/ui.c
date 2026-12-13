@@ -17,7 +17,7 @@
 #include "Roboto_Regular8pt7b.h"
 #include "Roboto_Regular9pt_ro.h"
 #include "Roboto_Battery17px.h"
-#include "Roboto_Regular17pt7b.h"
+#include "Roboto_Regular17pt_ro.h"
 #include "Roboto_Regular22pt7b.h"
 #include "roboto_regular78pt_digits.h"
 #include "SensorIcons2.h"
@@ -75,7 +75,8 @@ enum { T_NOT_SET, T_INFO, T_SETTINGS_BUTTON, T_CLEAN, T_OK, T_DONE,
        T_SETTINGS, T_TIME, T_DATE, T_ZONE, T_WINTER, T_LANGUAGE, T_HINT_NEXT, T_HINT_SAVE,
        T_EMPTY, T_EMPTY_HINT_1, T_EMPTY_HINT_2, T_STOPPED_AT,
        T_MANUAL, T_SETUP_1, T_SETUP_2, T_SETUP_3, T_CODE, T_NO_PHONE_1, T_NO_PHONE_2, T_NO_PHONE_3,
-       T_OFF, T_CANCEL, T_OFF_QUESTION, T_OFF_TITLE, T_OFF_KEEPS, T_OFF_HINT_1, T_OFF_HINT_2, T_WELCOME_HINT, T_COUNT };
+       T_OFF, T_CANCEL, T_OFF_QUESTION, T_OFF_TITLE, T_OFF_KEEPS, T_OFF_HINT_1, T_OFF_HINT_2, T_WELCOME_HINT,
+       T_BLUETOOTH, T_SWITCHED_OFF, T_SWITCHED_ON, T_COUNT };
 
 static const char *const texts[LANG_COUNT][T_COUNT] = {
 	[LANG_RO] = {
@@ -86,6 +87,7 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"Manual", "Scanați codul cu", "telefonul, apoi", "apăsați Conectare.", "Cod", "Fără telefon:", "apăsați Manual", "pentru setare.",
 		"Oprire", "Anulare", "Opriți ceasul?", "Ceas oprit", "Ora rămâne setată.", "Apăsați orice buton ca să", "porniți ceasul.",
 		"Apoi setați-l cu telefonul.",
+		"Bluetooth", "Oprit", "Pornit",
 	},
 	[LANG_EN] = {
 		"Time is not set", "Info", "Setup", "Clean", "OK", "Done",
@@ -95,6 +97,7 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"Manual", "Scan the code with", "your phone, then", "tap Connect.", "Code", "No phone? Press", "Manual to set it", "by hand.",
 		"Off", "Cancel", "Switch it off?", "Clock off", "It keeps the time.", "Press any button to", "switch it on.",
 		"Then set it up with your phone.",
+		"Bluetooth", "Off", "On",
 	},
 };
 static const char *const language_name[LANG_COUNT] = { "Română", "English" };  /* each in its own language */
@@ -224,7 +227,7 @@ static void draw_readings(const struct ui_clock *d)
 	char text[12];
 	int x;
 
-	gfx_font(&Roboto_Regular17pt7b);
+	gfx_font(&Roboto_Regular17pt_ro);
 	if (d->temp_ok && d->temp_milli >= -40000 && d->temp_milli <= 85000) {
 		format_tenths(d->temp_milli, text, sizeof(text));
 	} else {
@@ -348,7 +351,7 @@ static void caption(int text, int baseline)
 	gfx_font(&Roboto_Regular9pt_ro);
 	gfx_cursor(MARGIN, baseline);
 	gfx_print(T(text));
-	gfx_font(&Roboto_Regular17pt7b);
+	gfx_font(&Roboto_Regular17pt_ro);
 }
 
 static void value(const char *text, int baseline)
@@ -405,7 +408,7 @@ static int field(const char *text, int x, int baseline, bool active)
 	int w = gfx_text_width(text);
 
 	if (active) {
-		gfx_fill_round_rect(x - 6, baseline - 36, w + 12, 46, 6);       /* fits between rows 44 px apart */
+		gfx_fill_round_rect(x - 6, baseline - 30, w + 12, 39, 6);       /* 17 pt: fits between rows 38 px apart */
 		gfx_ink(0);
 	}
 	gfx_cursor(x, baseline);
@@ -416,7 +419,8 @@ static int field(const char *text, int x, int baseline, bool active)
 
 void ui_draw_settings(uint8_t *frame, const struct ui_settings *s)
 {
-	enum { TITLE = 68, ROW_TIME = 122, ROW_DATE = 166, ROW_ZONE = 210, ROW_LANG = 254, HINT = 288 };
+	/* Five rows in the 17 pt of the details page, so that the title and the hint stay */
+	enum { TITLE = 68, ROW_TIME = 115, ROW_DATE = 153, ROW_ZONE = 191, ROW_LANG = 229, ROW_BT = 267, HINT = 293 };
 	const int x0 = 118;
 	char text[12];
 	int x;
@@ -425,8 +429,7 @@ void ui_draw_settings(uint8_t *frame, const struct ui_settings *s)
 	gfx_clear();
 	title(T_SETTINGS, TITLE);
 
-	caption(T_TIME, ROW_TIME);
-	gfx_font(&Roboto_Regular22pt7b);
+	caption(T_TIME, ROW_TIME);              /* each caption leaves the 17 pt font set for the values */
 	snprintf(text, sizeof(text), "%02d", s->hour);
 	x = field(text, x0, ROW_TIME, s->active == UI_SET_HOUR);
 	x = field(":", x + 6, ROW_TIME, false);
@@ -434,7 +437,6 @@ void ui_draw_settings(uint8_t *frame, const struct ui_settings *s)
 	field(text, x + 6, ROW_TIME, s->active == UI_SET_MINUTE);
 
 	caption(T_DATE, ROW_DATE);
-	gfx_font(&Roboto_Regular22pt7b);
 	snprintf(text, sizeof(text), "%d", s->day);
 	x = field(text, x0, ROW_DATE, s->active == UI_SET_DAY);
 	x = field(month_name(s->mon, lang), x + 14, ROW_DATE, s->active == UI_SET_MONTH);
@@ -442,7 +444,6 @@ void ui_draw_settings(uint8_t *frame, const struct ui_settings *s)
 	field(text, x + 14, ROW_DATE, s->active == UI_SET_YEAR);
 
 	caption(T_ZONE, ROW_ZONE);
-	gfx_font(&Roboto_Regular22pt7b);
 	if (s->zone == 0) {
 		snprintf(text, sizeof(text), "UTC");
 	} else {
@@ -456,8 +457,10 @@ void ui_draw_settings(uint8_t *frame, const struct ui_settings *s)
 	}
 
 	caption(T_LANGUAGE, ROW_LANG);
-	gfx_font(&Roboto_Regular22pt7b);
 	field(ro(language_name[s->lang == LANG_EN ? LANG_EN : LANG_RO]), x0, ROW_LANG, s->active == UI_SET_LANG);
+
+	caption(T_BLUETOOTH, ROW_BT);
+	field(ro(T(s->bthome ? T_SWITCHED_ON : T_SWITCHED_OFF)), x0, ROW_BT, s->active == UI_SET_BTHOME);
 
 	gfx_font(&Roboto_Regular9pt_ro);
 	centered(T(s->active == UI_SET_COUNT - 1 ? T_HINT_SAVE : T_HINT_NEXT), HINT);

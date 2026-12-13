@@ -46,13 +46,15 @@ struct ui_details {
 
 void ui_draw_details(uint8_t *frame, const struct ui_details *d);
 
-enum { UI_SET_HOUR, UI_SET_MINUTE, UI_SET_DAY, UI_SET_MONTH, UI_SET_YEAR, UI_SET_ZONE, UI_SET_LANG, UI_SET_COUNT };
+enum { UI_SET_HOUR, UI_SET_MINUTE, UI_SET_DAY, UI_SET_MONTH, UI_SET_YEAR, UI_SET_ZONE, UI_SET_LANG, UI_SET_BTHOME,
+       UI_SET_COUNT };
 
 struct ui_settings {
 	int hour, min, day, mon, year;
 	int zone;               /* winter offset from UTC, hours */
 	int dst_rule;           /* DST_...: "winter" is written after the zone only if the zone has a summer time */
 	int lang;               /* LANG_RO or LANG_EN; the page itself is drawn in the current language */
+	int bthome;             /* 1: the readings are broadcast over Bluetooth (BTHome) */
 	int active;             /* UI_SET_...: the field the buttons change */
 };
 
