@@ -367,6 +367,7 @@ static void draw_face(void)
 		.rh_ok = in.sensor_ok, .rh_milli = in.rh_milli,
 		.battery_level = in.mv_ok ? ui_battery_level(in.mv) : 0,
 		.usb = in.usb,
+		.bluetooth = st.bthome != 0,
 	};
 
 	snprintk(d.time, sizeof(d.time), "%02d:%02d", in.lt.hour, in.lt.min);

@@ -14,7 +14,6 @@
 #include <string.h>
 #include <zephyr/sys/util.h>
 
-#include "Roboto_Regular8pt7b.h"
 #include "Roboto_Regular9pt_ro.h"
 #include "Roboto_Battery17px.h"
 #include "Roboto_Regular17pt_ro.h"
@@ -22,6 +21,7 @@
 #include "roboto_regular78pt_digits.h"
 #include "SensorIcons2.h"
 #include "UsbBadge.h"
+#include "StatusIcons.h"
 #include "qrcodegen.h"
 
 #define STATUS_CENTER_Y   18
@@ -257,24 +257,19 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d)
 	gfx_target(frame);
 	gfx_clear();
 
-	gfx_font(&Roboto_Regular8pt7b);
-	if (d->radio_enabled) {
-		if (d->radio_connected) {
-			gfx_fill_circle(17, 18, 3);
-		} else {
-			gfx_circle(17, 18, 3);
-			gfx_line(14, 21, 20, 15);
-		}
-		gfx_cursor(26, 22);
-		gfx_print("BT");
-	}
-
 	snprintf(text, sizeof(text), "%d%%", level);
 	gfx_font(&Roboto_Battery17px);
 	right_aligned_centered(text, EPD_W - 62, STATUS_CENTER_Y);
 	battery(EPD_W - 50, STATUS_CENTER_Y - 8, level);
 	if (d->usb) {
 		gfx_bitmap(EPD_W - 150, STATUS_CENTER_Y - 9, USB_BADGE_BITMAP, USB_BADGE_WIDTH, USB_BADGE_HEIGHT);
+	}
+	if (d->bluetooth) {
+		/* left of the USB badge, or where it would be */
+		int right = d->usb ? EPD_W - 150 - 8 : EPD_W - 150 + USB_BADGE_WIDTH;
+
+		gfx_bitmap(right - BLUETOOTH_WIDTH, STATUS_CENTER_Y - BLUETOOTH_HEIGHT / 2, BLUETOOTH_BITMAP,
+			   BLUETOOTH_WIDTH, BLUETOOTH_HEIGHT);
 	}
 
 	draw_time(d->time, d->time_ok);

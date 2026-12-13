@@ -102,7 +102,7 @@ A clock that is not set shows a QR code. It opens [the setup page](https://dantu
 
 ### Home Assistant (BTHome)
 
-Off out of the box. Switched on (Settings, Bluetooth: On, or the Home Assistant box on the setup page), the clock broadcasts its readings at every minute update in the [BTHome v2](https://bthome.io/format/) format, while the display refreshes: temperature (0.01 °C), humidity (0.01 %), battery level and voltage, and whether USB power is present. Home Assistant's BTHome integration finds it by itself once its Bluetooth integration works (a Raspberry Pi's built-in adapter will do, or an ESPHome Bluetooth proxy near the clock). The device appears as "Solar E-Ink XXXX", the same name as in phone setup.
+Off out of the box. Switched on (Settings, Bluetooth: On, or the Home Assistant box on the setup page), a Bluetooth sign shows next to the battery and the clock broadcasts its readings at every minute update in the [BTHome v2](https://bthome.io/format/) format, while the display refreshes: temperature (0.01 °C), humidity (0.01 %), battery level and voltage, and whether USB power is present. Home Assistant's BTHome integration finds it by itself once its Bluetooth integration works (a Raspberry Pi's built-in adapter will do, or an ESPHome Bluetooth proxy near the clock). The device appears as "Solar E-Ink XXXX", the same name as in phone setup.
 
 - Not encrypted: anyone within Bluetooth range can read the room's temperature and humidity.
 - No connection and no pairing: the clock only broadcasts. On battery it broadcasts for the 2 s or so the refresh takes (about 15 packets at 100-150 ms), so the wake is no longer than before; on USB it keeps broadcasting the last readings.

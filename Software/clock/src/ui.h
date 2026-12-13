@@ -17,8 +17,7 @@ struct ui_clock {
 	int32_t rh_milli;       /* thousandths of a percent */
 	int battery_level;      /* percent */
 	bool usb;               /* USB power present (it does not mean "charging") */
-	bool radio_enabled;     /* status dot and label, top left; nothing is drawn while the radio is off */
-	bool radio_connected;
+	bool bluetooth;         /* the readings are broadcast (BTHome): a Bluetooth sign in the status bar */
 };
 
 /* The language of every screen: LANG_RO (the default) or LANG_EN, see timeutil.h */
