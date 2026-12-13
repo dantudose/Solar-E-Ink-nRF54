@@ -784,6 +784,7 @@ static void session(enum screen start)
 	enum screen scr = start;
 	struct ui_settings set = { 0 };
 	bool left_face = false, redraw = true, done = false, switch_off = false;
+	bool clean = start == SCR_SETTINGS || start == SCR_SETUP;     /* the next draw is a full refresh */
 	int64_t last_input = k_uptime_get(), last_look = last_input;
 	struct phone_setup from_phone;
 
@@ -800,7 +801,15 @@ static void session(enum screen start)
 	while (!done) {
 		if (redraw) {
 			draw_screen(scr, &set);
-			present_fast();
+			if (clean) {
+				/* the quick menu refresh leaves ghosts of the screen before: on the details and
+				 * settings pages they get in the way, and on the setup screen they can spoil the QR code
+				 */
+				present(PRESENT_FULL);
+				clean = false;
+			} else {
+				present_fast();
+			}
 			shown_minute = in.utc / 60;
 			redraw = false;
 		}
@@ -828,9 +837,11 @@ static void session(enum screen start)
 				left_face = true;
 				if (pressed & BIT(0)) {
 					scr = SCR_DETAILS;
+					clean = true;
 					LOG("buttons: details\n");
 				} else if (pressed & BIT(1)) {
 					scr = SCR_SETUP;
+					clean = true;
 					int err = phone_start();
 
 					LOG(err ? "phone setup: Bluetooth error %d\n" : "buttons: phone setup, advertising\n", err);
@@ -855,6 +866,7 @@ static void session(enum screen start)
 				if (pressed & BIT(0)) {         /* Manual: the settings by hand */
 					phone_stop();
 					scr = SCR_SETTINGS;
+					clean = true;
 					settings_begin(&set);
 					LOG("buttons: settings\n");
 				} else if ((pressed & BIT(2)) && in.time_ok) {
