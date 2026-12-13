@@ -38,7 +38,8 @@
  * battery-empty screen until the next minute, q switches the console output off and on again, so
  * the code runs as it does on battery, and "ship" / "off" switch off into ship mode).
  *
- * The radio is used only while phone setup is open; the minute updates never switch it on.
+ * The radio sends the readings at every minute update as a BTHome broadcast (bthome.c), while the
+ * display refreshes, and runs the setup service while phone setup is open (phone.c).
  */
 #include <string.h>
 #include <zephyr/device.h>
@@ -48,6 +49,8 @@
 #include <zephyr/sys/util.h>
 
 #include "board.h"
+#include "ble.h"
+#include "bthome.h"
 #include "epd.h"
 #include "phone.h"
 #include "rtc.h"
@@ -194,6 +197,7 @@ static void print_stats(void)
 
 	phone_ids(name, code);
 	printk("phone setup: Solar E-Ink %s, code %s, https://%s/#%s-%s\n", name, code, PHONE_SETUP_SITE, name, code);
+	printk("BTHome: broadcasting as %s at every update%s\n", ble_name(), bthome_last_error() ? " (last start failed)" : "");
 	printk("ship mode: %s; %u wakes switched off again in ship mode%s\n",
 	       st.ship == SHIP_FACTORY ? "on, as new" : st.ship == SHIP_OWNER ? "on" : "off", st.n_ship_wakes,
 	       st.time_unset ? "; the time was cleared and is not set yet" : "");
@@ -402,6 +406,31 @@ static void battery_empty(void)
 	st.low_battery = 0;
 }
 
+/* The readings as a BTHome broadcast for Home Assistant. The packet ID follows the minute, so that
+ * the receiver takes each minute's readings; a second update within the same minute gets a new one.
+ */
+static void broadcast_readings(void)
+{
+	static uint32_t minute;
+	static uint8_t extra;
+	uint32_t m = in.utc / 60;
+
+	extra = m == minute ? extra + 1 : 0;
+	minute = m;
+	struct bthome_reading r = {
+		.packet_id = (uint8_t)(m * 4 + (extra & 3)),
+		.battery_ok = in.mv_ok,
+		.battery_level = (uint8_t)(in.mv_ok ? ui_battery_level(in.mv) : 0),
+		.battery_mv = (uint16_t)CLAMP(in.mv, 0, 65535),
+		.sensor_ok = in.sensor_ok,
+		.temp_milli = in.temp_milli,
+		.rh_milli = in.rh_milli,
+		.usb = in.usb,
+	};
+
+	bthome_send(&r);
+}
+
 static void show_clock(enum present_mode mode)
 {
 	read_inputs();
@@ -417,6 +446,7 @@ static void show_clock(enum present_mode mode)
 	}
 	LOG("%02d:%02d%s  %d mC  %d m%%RH  battery %d mV (%d %%)%s\n", in.lt.hour, in.lt.min, in.time_ok ? "" : " (not set)",
 	    (int)in.temp_milli, (int)in.rh_milli, (int)in.mv, in.mv_ok ? ui_battery_level(in.mv) : 0, in.usb ? "  USB" : "");
+	broadcast_readings();                   /* goes out while the panel refreshes */
 	present(mode);
 	shown_minute = in.utc / 60;
 }
@@ -688,6 +718,7 @@ static void ship_enter(bool factory)
 		ui_set_language(st.lang);
 	}
 	rtc_alarm_off();
+	bthome_stop();                          /* a switched-off clock says nothing */
 	ui_draw_off(frame_new, factory ? UI_OFF_FACTORY : UI_OFF_OWNER);
 	present(PRESENT_FULL);
 	st.ship = factory ? SHIP_FACTORY : SHIP_OWNER;

@@ -1,4 +1,6 @@
 #include "phone.h"
+#include "ble.h"
+#include "bthome.h"
 #include "timeutil.h"
 
 #include <errno.h>
@@ -35,7 +37,6 @@ enum { STATUS_NONE, STATUS_OK, STATUS_WRONG_CODE, STATUS_BAD_VALUE };
 
 static uint16_t code_value;
 static char name_suffix[5], code_text[5];
-static char adv_name[24];
 
 static volatile bool active, advertising, enabled;
 static struct bt_conn *volatile current;
@@ -57,7 +58,6 @@ static void make_ids(void)
 	code_value = (uint16_t)(1000 + crc32_ieee(id, n) % 9000);
 	snprintf(code_text, sizeof(code_text), "%u", code_value);
 	snprintf(name_suffix, sizeof(name_suffix), "%04X", crc16_ccitt(0xFFFF, id, n));
-	snprintf(adv_name, sizeof(adv_name), "Solar E-Ink %s", name_suffix);
 }
 
 void phone_ids(char name[5], char code[5])
@@ -152,8 +152,9 @@ static const struct bt_data ad[] = {
 
 static int advertise(void)
 {
+	const char *name = ble_name();
 	const struct bt_data sd[] = {
-		BT_DATA(BT_DATA_NAME_COMPLETE, adv_name, strlen(adv_name)),
+		BT_DATA(BT_DATA_NAME_COMPLETE, name, strlen(name)),
 	};
 	int err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
 
@@ -167,14 +168,14 @@ int phone_start(void)
 		make_ids();
 	}
 	if (!enabled) {
-		int err = bt_enable(NULL);
+		int err = ble_enable();
 
 		if (err) {
 			return err;
 		}
-		bt_set_name(adv_name);
 		enabled = true;
 	}
+	bthome_stop();                  /* one advertiser: the setup service takes it over */
 	active = true;
 	status = STATUS_NONE;
 	return current != NULL ? 0 : advertise();

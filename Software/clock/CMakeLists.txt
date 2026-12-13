@@ -7,6 +7,6 @@ string(TIMESTAMP BUILD_UNIX_TIME "%s" UTC)
 
 target_sources(app PRIVATE
   src/main.c src/board.c src/epd.c src/gfx.c src/ui.c src/timeutil.c src/rtc.c src/sht41.c src/state.c
-  src/phone.c src/qrcodegen.c)
+  src/phone.c src/qrcodegen.c src/ble.c src/bthome.c)
 target_include_directories(app PRIVATE src src/assets)
 set_source_files_properties(src/main.c PROPERTIES COMPILE_DEFINITIONS "BUILD_UNIX_TIME=${BUILD_UNIX_TIME}UL")
