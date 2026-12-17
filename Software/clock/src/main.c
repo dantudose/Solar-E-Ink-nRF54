@@ -40,7 +40,7 @@
  *
  * Every five minutes the readings go into the history, a week of them kept in the FRAM (history.c),
  * which the graphs screen draws: temperature, humidity or the battery, over 24 hours or 7 days.
- * Console: H prints the end of the history, Hclear empties it, Hdemo fills it with a made-up week.
+ * Console: H prints the end of the history, Hall all of it, Hclear empties it, Hdemo fills it with a made-up week.
  *
  * The radio sends the readings at every minute update as a BTHome broadcast (bthome.c) while the
  * display refreshes, if that is switched on in the settings (off out of the box), and runs the setup
@@ -1024,7 +1024,7 @@ static void session(enum screen start)
 
 /* ---------------------------------------------------------------- USB: stay awake */
 
-/* H: how much the history holds and its last entries; Hclear empties it; Hdemo replaces it with a
+/* H: how much the history holds and its last entries (Hall: every entry); Hclear empties it; Hdemo replaces it with a
  * made-up week up to now, to look at the graphs on the bench (Hclear afterwards).
  */
 static void history_console(const char *arg)
@@ -1056,7 +1056,7 @@ static void history_console(const char *arg)
 	printk("history: %d of %d entries, %u.%u days, from %u to %u (UTC)\n", n, HISTORY_CAPACITY,
 	       (hist[n - 1].t - hist[0].t) / 86400U, (hist[n - 1].t - hist[0].t) % 86400U * 10U / 86400U,
 	       hist[0].t, hist[n - 1].t);
-	for (int i = MAX(n - 6, 0); i < n; i++) {
+	for (int i = strcmp(arg, "all") == 0 ? 0 : MAX(n - 6, 0); i < n; i++) {
 		const struct history_entry *e = &hist[i];
 		char temp[16] = "--", rh[16] = "--", mv[16] = "--";
 		int t10 = e->temp_c10 < 0 ? -e->temp_c10 : e->temp_c10;

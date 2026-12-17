@@ -93,7 +93,8 @@ struct ui_graph {
 
 void ui_draw_graph(uint8_t *frame, const struct ui_graph *g);
 
-/* Battery percentage from its voltage: the "sigmoidal" curve of the BatterySense library, 3.0 to 4.2 V */
+/* Battery percentage from its voltage: the "sigmoidal" curve of the BatterySense library (3.0 to 4.2 V),
+ * scaled so that where the solar charger stops (about 4.03 V) is 100 % */
 int ui_battery_level(int32_t mv);
 
 #endif

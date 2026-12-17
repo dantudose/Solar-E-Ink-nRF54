@@ -900,6 +900,12 @@ void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
 #undef GRAPH_Y
 }
 
+/* The charger (SPV1050) stops well below 4.2 V: its end of charge is 4.14 V nominal on its storage rail, the
+ * battery sits behind its 7 ohm switch, and parts vary. Board #1 settles at 4.02-4.04 V when full (4 days in
+ * the sun), so the percentage is of what the charger can store: 100 % from there, the curve scaled below it.
+ */
+#define BATTERY_FULL_MV 4030
+
 int ui_battery_level(int32_t mv)
 {
 	/* 105 - 105 / (1 + (1.724 * (mv - 3000) / 1200) ^ 5.5), truncated, every 10 mV from 3000 to 4200 */
@@ -917,8 +923,8 @@ int ui_battery_level(int32_t mv)
 	if (mv < 3000) {
 		return 0;
 	}
-	if (mv > 4200) {
+	if (mv >= BATTERY_FULL_MV) {
 		return 100;
 	}
-	return curve[(mv - 3000) / 10];
+	return (curve[(mv - 3000) / 10] * 200 / curve[(BATTERY_FULL_MV - 3000) / 10] + 1) / 2;    /* rounded */
 }
