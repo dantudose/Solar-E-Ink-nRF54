@@ -207,9 +207,10 @@ static void print_stats(void)
 
 	static const char *const rules[DST_COUNT] = { "EU summer time", "no summer time", "US summer time" };
 
-	printk(err == 0 ? "clock %u (UTC)%s, standard time UTC%+d with %s, language %s\n" :
-	       "clock does not answer (%u)%s, standard time UTC%+d with %s, language %s\n", utc, lost ? ", not set" : "",
-	       st.tz_std_hours, rules[st.dst_rule % DST_COUNT], st.lang == LANG_EN ? "English" : "Romanian");
+	printk(err == 0 ? "clock %u (UTC)%s, standard time UTC%+d with %s, language %s, %s time\n" :
+	       "clock does not answer (%u)%s, standard time UTC%+d with %s, language %s, %s time\n", utc,
+	       lost ? ", not set" : "", st.tz_std_hours, rules[st.dst_rule % DST_COUNT],
+	       st.lang == LANG_EN ? "English" : "Romanian", st.clock12 ? "12-hour" : "24-hour");
 	char name[5], code[5];
 
 	phone_ids(name, code);
@@ -423,6 +424,7 @@ static void draw_face(void)
 		.battery_level = in.mv_ok ? ui_battery_level(in.mv) : 0,
 		.usb = in.usb,
 		.bluetooth = st.bthome != 0,
+		.clock12 = st.clock12 != 0,
 	};
 
 	snprintk(d.time, sizeof(d.time), "%02d:%02d", in.lt.hour, in.lt.min);
@@ -643,7 +645,7 @@ static void settings_begin(struct ui_settings *s)
 	}
 	*s = (struct ui_settings){ .hour = lt.hour, .min = lt.min, .day = lt.day, .mon = lt.mon, .year = lt.year,
 				   .zone = st.tz_std_hours, .dst_rule = st.dst_rule, .lang = st.lang, .bthome = st.bthome,
-				   .active = UI_SET_HOUR };
+				   .clock12 = st.clock12, .active = UI_SET_HOUR };
 	settings_at_open = *s;
 }
 
@@ -657,6 +659,9 @@ static void settings_step(struct ui_settings *s, int dir)
 		break;
 	case UI_SET_MINUTE:
 		s->min = (s->min + 60 + dir) % 60;
+		break;
+	case UI_SET_FORMAT:
+		s->clock12 = !s->clock12;
 		break;
 	case UI_SET_DAY:
 		days = days_in_month(s->year, s->mon);
@@ -711,6 +716,7 @@ static void settings_apply(const struct ui_settings *s)
 	st.tz_std_hours = (int8_t)s->zone;
 	st.lang = (uint8_t)s->lang;
 	st.bthome = s->bthome ? 1 : 0;
+	st.clock12 = s->clock12 ? 1 : 0;
 	st.setup_boots = 0;
 	st.time_unset = 0;
 	state_save(&st);
@@ -739,15 +745,18 @@ static void phone_apply(const struct phone_setup *p)
 	if (p->bthome >= 0) {
 		st.bthome = (uint8_t)p->bthome;
 	}
+	if (p->clock12 >= 0) {
+		st.clock12 = (uint8_t)p->clock12;
+	}
 	st.setup_boots = 0;
 	st.time_unset = 0;
 	state_save(&st);
 	ui_set_language(st.lang);
 	int err = clock_set(p->utc, in.time_ok);
 
-	LOG(err == 0 ? "phone: clock set to %u, standard time UTC%+d, summer-time rule %u, language %u, BTHome %d\n" :
-	    "phone: could not set the clock (%u, UTC%+d, rule %u, language %u, BTHome %d)\n", p->utc, p->std_offset_h,
-	    p->dst_rule, p->lang, p->bthome);
+	LOG(err == 0 ? "phone: clock set to %u, standard time UTC%+d, summer-time rule %u, language %u, BTHome %d, 12 h %d\n" :
+	    "phone: could not set the clock (%u, UTC%+d, rule %u, language %u, BTHome %d, 12 h %d)\n", p->utc,
+	    p->std_offset_h, p->dst_rule, p->lang, p->bthome, p->clock12);
 }
 
 /* ---------------------------------------------------------------- ship mode */
@@ -814,6 +823,7 @@ static void ship_enter(bool factory)
 		st.dst_rule = DST_EU;
 		st.lang = LANG_RO;
 		st.bthome = 0;                  /* out of the box the clock broadcasts nothing */
+		st.clock12 = 0;
 		st.time_unset = 1;
 		st.setup_boots = STATE_SETUP_BOOTS_NEW;
 		st.range_day = 0;

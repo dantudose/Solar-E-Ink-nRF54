@@ -22,18 +22,23 @@
 #define UUID_STATUS  BT_UUID_128_ENCODE(0x31c6493d, 0x4dac, 0x4e79, 0x8d90, 0x898e1f132312)
 
 /* What the page writes to "setup", little-endian:
- *   0  format, 1
+ *   0  format: 1, 2 or 3 (10, 11 or 12 bytes)
  *   1  language: 0 Romanian, 1 English
  *   2  this clock's code, 16 bits
  *   4  UTC, seconds since 1970, 32 bits
  *   8  standard (winter) offset from UTC in hours, signed
  *   9  summer-time rule: 0 EU, 1 none, 2 US
- *  10  format 2 only: broadcast the readings for Home Assistant (BTHome), 0 or 1
+ *  10  formats 2 and 3: broadcast the readings for Home Assistant (BTHome), 0 or 1; in format 3 also 0xFF,
+ *      leave it as it is
+ *  11  format 3 only: 12-hour time, 0 or 1
  * "status" then reads as one byte: one of the STATUS_ values. Format 1 (10 bytes) leaves the broadcast
  * as it is; the page sends it when the address it was opened with does not say what the clock has.
+ * Formats 1 and 2 leave the time format as it is. Firmware before 1.2.0 refuses 12 bytes with an
+ * "invalid length" error: the page then sends format 2 or 1.
  */
 #define SETUP_LEN_1  10
 #define SETUP_LEN_2  11
+#define SETUP_LEN_3  12
 #define UTC_EARLIEST 1735689600U        /* 2025-01-01: anything older is not a phone's clock */
 enum { STATUS_NONE, STATUS_OK, STATUS_WRONG_CODE, STATUS_BAD_VALUE };
 
@@ -79,10 +84,10 @@ static ssize_t write_setup(struct bt_conn *conn, const struct bt_gatt_attr *attr
 	ARG_UNUSED(conn);
 	ARG_UNUSED(attr);
 	ARG_UNUSED(flags);
-	if (offset != 0 || (len != SETUP_LEN_1 && len != SETUP_LEN_2)) {
+	if (offset != 0 || len < SETUP_LEN_1 || len > SETUP_LEN_3) {
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
 	}
-	if (p[0] != (len == SETUP_LEN_1 ? 1 : 2)) {
+	if (p[0] != len - SETUP_LEN_1 + 1) {
 		status = STATUS_BAD_VALUE;
 		return len;
 	}
@@ -92,11 +97,13 @@ static ssize_t write_setup(struct bt_conn *conn, const struct bt_gatt_attr *attr
 	}
 	struct phone_setup s = {
 		.utc = sys_get_le32(&p[4]), .std_offset_h = (int8_t)p[8], .dst_rule = p[9], .lang = p[1],
-		.bthome = len == SETUP_LEN_2 ? (int8_t)p[10] : -1,
+		.bthome = len >= SETUP_LEN_2 ? (int8_t)p[10] : -1,
+		.clock12 = len == SETUP_LEN_3 ? (int8_t)p[11] : -1,
 	};
 
 	if (s.lang >= LANG_COUNT || s.dst_rule >= DST_COUNT || s.std_offset_h < -12 || s.std_offset_h > 14 ||
-	    s.utc < UTC_EARLIEST || s.bthome > 1 || (len == SETUP_LEN_2 && s.bthome < 0)) {
+	    s.utc < UTC_EARLIEST || s.bthome < -1 || s.bthome > 1 || (len == SETUP_LEN_2 && s.bthome < 0) ||
+	    s.clock12 > 1 || (len == SETUP_LEN_3 && s.clock12 < 0)) {
 		status = STATUS_BAD_VALUE;
 		return len;
 	}

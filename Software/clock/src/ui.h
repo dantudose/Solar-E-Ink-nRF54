@@ -19,6 +19,7 @@ struct ui_clock {
 	int battery_level;      /* percent */
 	bool usb;               /* USB power present (it does not mean "charging") */
 	bool bluetooth;         /* the readings are broadcast (BTHome): a Bluetooth sign in the status bar */
+	bool clock12;           /* 12-hour time, "6:48 pm", in smaller digits so that "12:59 pm" fits */
 };
 
 /* The language of every screen: LANG_RO (the default) or LANG_EN, see timeutil.h */
@@ -54,7 +55,7 @@ enum ui_charger { UI_CHARGER_UNKNOWN, UI_CHARGER_DISCONNECTED, UI_CHARGER_CHARGI
 
 void ui_draw_details(uint8_t *frame, const struct ui_details *d);
 
-enum { UI_SET_HOUR, UI_SET_MINUTE, UI_SET_DAY, UI_SET_MONTH, UI_SET_YEAR, UI_SET_ZONE, UI_SET_LANG, UI_SET_BTHOME,
+enum { UI_SET_HOUR, UI_SET_MINUTE, UI_SET_FORMAT, UI_SET_DAY, UI_SET_MONTH, UI_SET_YEAR, UI_SET_ZONE, UI_SET_LANG, UI_SET_BTHOME,
        UI_SET_COUNT };
 
 struct ui_settings {
@@ -63,6 +64,7 @@ struct ui_settings {
 	int dst_rule;           /* DST_...: "winter" is written after the zone only if the zone has a summer time */
 	int lang;               /* LANG_RO or LANG_EN; the page itself is drawn in the current language */
 	int bthome;             /* 1: the readings are broadcast over Bluetooth (BTHome) */
+	int clock12;            /* 1: 12-hour time (the hour is still 0..23 here) */
 	int active;             /* UI_SET_...: the field the buttons change */
 };
 

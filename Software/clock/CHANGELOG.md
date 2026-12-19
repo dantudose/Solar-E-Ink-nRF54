@@ -4,6 +4,10 @@ Newest first. `../release.sh` publishes the version in `VERSION` on the update p
 (https://dantudose.github.io/solar-e-ink/update/), with the `en:` and `ro:` lines under its heading as the
 release notes the page shows.
 
+## 1.2.0
+en: 12-hour time: choose 24 h or 12 h in Settings, next to the time, or on the phone setup page. With 12 h the clock shows "6:48 pm".
+ro: Ora în format de 12 ore: alegeți 24 h sau 12 h în Setări, lângă oră, sau pe pagina de setare de pe telefon. În formatul de 12 ore ceasul arată „6:48 pm”.
+
 ## 1.1.0
 en: Details shows the solar charger under the battery: charging, full, or battery disconnected. With USB plugged in, the battery icon on the clock face shows a charging bolt.
 ro: Detalii arată starea regulatorului solar sub baterie: activ, baterie plină sau baterie deconectată. Cu cablul USB conectat, iconița bateriei de pe ecranul ceasului arată un fulger.

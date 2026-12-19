@@ -18,6 +18,7 @@
 #include "Roboto_Battery17px.h"
 #include "Roboto_Regular17pt_ro.h"
 #include "Roboto_Regular22pt7b.h"
+#include "roboto_regular70pt_digits.h"
 #include "roboto_regular78pt_digits.h"
 #include "SensorIcons2.h"
 #include "UsbBadge.h"
@@ -26,6 +27,7 @@
 
 #define STATUS_CENTER_Y   18
 #define TIME_BASELINE     164
+#define TIME12_BASELINE   158           /* the 70 pt digits centred where the 78 pt ones are */
 #define DATE_BASELINE     218
 #define RULE_Y            232
 #define READING_BASELINE  280
@@ -211,12 +213,46 @@ static void format_tenths(int32_t milli, char *text, size_t size)
  * placed by its advance width (not by its ink) the colon and every digit stay where they are from
  * one minute to the next. Without a valid time: a bar in each digit cell.
  */
-static void draw_time(const char *time, bool ok)
+#define AMPM_GAP 2                      /* after the last digit cell, which has some blank of its own */
+
+/* 12-hour time: "6:48 pm". In 70 pt digits, as "12:59 pm" is too wide for the 78 pt ones; the leading 1
+ * of 10, 11 and 12 gets a narrow cell of its own, the rest stays in fixed cells.
+ */
+static void draw_time_12h(const char *time)
+{
+	const GFXfont *f = &roboto_regular70pt_digits;
+	const GFXglyph *zero = &f->glyph['0' - f->first], *one = &f->glyph['1' - f->first], *colon = &f->glyph[':' - f->first];
+	int hour = (time[0] - '0') * 10 + time[1] - '0', h = hour % 12 == 0 ? 12 : hour % 12;
+	const char *ampm = hour < 12 ? "am" : "pm";
+	int lead = h >= 10 ? one->xOffset + one->width + 2 : 0;    /* the usual gap between the digits' ink */
+	int blank = h >= 10 ? one->xOffset : zero->xOffset;     /* left of the first digit's ink */
+	int digits = lead + 3 * zero->xAdvance + colon->xAdvance, x;
+	char text[8];
+
+	gfx_font(&Roboto_Regular22pt7b);
+	x = (EPD_W - (digits - blank) - AMPM_GAP - gfx_text_width(ampm)) / 2 - blank;      /* centred on the ink */
+	gfx_cursor(x + digits + AMPM_GAP, TIME12_BASELINE);
+	gfx_print(ampm);
+	gfx_font(f);
+	if (lead) {
+		gfx_cursor(x, TIME12_BASELINE);
+		gfx_print("1");
+	}
+	snprintf(text, sizeof(text), "%d:%s", h % 10, time + 3);
+	gfx_cursor(x + lead, TIME12_BASELINE);
+	gfx_print(text);
+}
+
+static void draw_time(const char *time, bool ok, bool clock12)
 {
 	const GFXfont *f = &roboto_regular78pt_digits;
 	const GFXglyph *zero = &f->glyph['0' - f->first], *colon = &f->glyph[':' - f->first];
 	int x = (EPD_W - 4 * zero->xAdvance - colon->xAdvance) / 2;
 
+	if (ok && clock12) {
+		draw_time_12h(time);
+		return;
+	}
 	gfx_font(f);
 	if (ok) {
 		gfx_cursor(x, TIME_BASELINE);
@@ -320,7 +356,7 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d)
 			   BLUETOOTH_WIDTH, BLUETOOTH_HEIGHT);
 	}
 
-	draw_time(d->time, d->time_ok);
+	draw_time(d->time, d->time_ok, d->clock12);
 	gfx_font(&Roboto_Regular22pt7b);
 	if (d->time_ok) {
 		char date[24];
@@ -483,11 +519,19 @@ void ui_draw_settings(uint8_t *frame, const struct ui_settings *s)
 	title(T_SETTINGS, TITLE);
 
 	caption(T_TIME, ROW_TIME);              /* each caption leaves the 17 pt font set for the values */
-	snprintf(text, sizeof(text), "%02d", s->hour);
+	if (s->clock12) {
+		snprintf(text, sizeof(text), "%d", s->hour % 12 == 0 ? 12 : s->hour % 12);
+	} else {
+		snprintf(text, sizeof(text), "%02d", s->hour);
+	}
 	x = field(text, x0, ROW_TIME, s->active == UI_SET_HOUR);
 	x = field(":", x + 6, ROW_TIME, false);
 	snprintf(text, sizeof(text), "%02d", s->min);
-	field(text, x + 6, ROW_TIME, s->active == UI_SET_MINUTE);
+	x = field(text, x + 6, ROW_TIME, s->active == UI_SET_MINUTE);
+	if (s->clock12) {
+		x = field(s->hour < 12 ? "am" : "pm", x + 8, ROW_TIME, false);
+	}
+	field(s->clock12 ? "12 h" : "24 h", x + 24, ROW_TIME, s->active == UI_SET_FORMAT);
 
 	caption(T_DATE, ROW_DATE);
 	snprintf(text, sizeof(text), "%d", s->day);

@@ -16,7 +16,7 @@
 #define STATE_F_PENDING 0x02            /* a display update was started and not confirmed */
 
 struct ui_state {
-	uint8_t magic[4];               /* "SEU6" */
+	uint8_t magic[4];               /* "SEU7" */
 	uint8_t flags;
 	int8_t tz_std_hours;            /* winter offset from UTC */
 	uint8_t partial_mode;           /* EPD_PARTIAL_...: how a partial refresh ends */
@@ -47,6 +47,7 @@ struct ui_state {
 	uint32_t ship_last;             /* RTC time (s, and 1/100 s above) at the start of the last wake in ship mode */
 	uint32_t n_ship_wakes;          /* wakes in ship mode that switched off again at once */
 	uint8_t bthome;                 /* 1: the readings are broadcast for Home Assistant. New in "SEU6"; 0 = off */
+	uint8_t clock12;                /* 1: 12-hour time with am / pm. New in "SEU7"; 0 = 24 hours */
 	uint16_t crc16;                 /* always last: older records are this record cut short, then their checksum */
 } __packed;
 
