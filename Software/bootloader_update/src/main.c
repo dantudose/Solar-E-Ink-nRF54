@@ -7,9 +7,11 @@
  *
  * The board must never be left with nothing to start. There are two ways to get there.
  *
- * 1. The new bootloader differs from the installed one only inside one 16-byte flash line (a changed
- *    setting, a few patched instructions): that line is written in place, in one write. The partition
- *    holds a complete bootloader before and after it.
+ * 1. The new bootloader differs from the installed one inside one 16-byte flash line (a changed setting,
+ *    a few patched instructions, the pointer to the signing key), plus, if needed, in the blank space past
+ *    the end of either bootloader's contents (where a new signing key goes). The blank space nothing refers
+ *    to is written first, then the one line in one write: the partition holds a complete bootloader, the old
+ *    or the new one, at every moment.
  *
  *      backup    copy the current bootloader into the unused second application slot
  *      rehearse  make the same change in that copy, check that the copy then equals the new
@@ -369,41 +371,127 @@ static void cmd_backup(void)
 	printk("OK backup: 64 KB copied and compared in %u ms, crc %08x\n", k_uptime_get_32() - t0, info.crc);
 }
 
-/* Make the 64 KB at dst equal to the source with one write inside one 16-byte flash line (the unit the
- * RRAM controller writes). Refuses anything else: with several writes the partition would pass through
- * states that are neither the old nor the new bootloader.
+/* One past the last byte that is not 0xFF, in the 64 KB at dst or in the source: where that bootloader's
+ * contents end. Nothing in a bootloader refers to the blank space after its end.
  */
-static int patch_one(uint32_t dst, enum source s, const char *what)
+static uint32_t content_end(uint32_t dst, enum source s, bool of_source)
 {
-	uint32_t first, last, n = diff_count(dst, s, &first, &last);
-	uint8_t old[16], new[16];
+	uint8_t line[16];
 
-	if (n == 0) {
+	for (uint32_t off = BL_SIZE; off > 0; off -= sizeof(line)) {
+		int err = of_source ? src_read(s, off - sizeof(line), line, sizeof(line)) :
+				      flash_read(flash, dst + off - sizeof(line), line, sizeof(line));
+
+		if (err) {
+			return BL_SIZE;
+		}
+		for (uint32_t i = sizeof(line); i > 0; i--) {
+			if (line[i - 1] != 0xFF) {
+				return off - sizeof(line) + i;
+			}
+		}
+	}
+	return 0;
+}
+
+/* Give one 16-byte line at dst the source's contents: the bytes that differ, in one write */
+static int write_line(uint32_t dst, enum source s, uint32_t line, bool show, const char *what)
+{
+	uint8_t old[16], new[16];
+	uint32_t first = 0, last = 15;
+	int err = flash_read(flash, dst + line, old, 16);
+
+	err = err ? err : src_read(s, line, new, 16);
+	if (err) {
+		return err;
+	}
+	while (first < 16 && old[first] == new[first]) {
+		first++;
+	}
+	if (first == 16) {
+		return 0;
+	}
+	while (old[last] == new[last]) {
+		last--;
+	}
+	err = flash_write(flash, dst + line + first, new + first, last - first + 1);
+	if (show) {
+		printk("info %s: %u bytes at 0x%x: ", what, last - first + 1, dst + line + first);
+		for (uint32_t i = first; i <= last; i++) {
+			printk("%02x", old[i]);
+		}
+		printk(" -> ");
+		for (uint32_t i = first; i <= last; i++) {
+			printk("%02x", new[i]);
+		}
+		printk(", result %d\n", err);
+	}
+	return err;
+}
+
+/* Make the 64 KB at dst equal to the source so that it holds a complete bootloader, the old or the new one,
+ * at every moment. The RRAM controller writes 16-byte lines, so one write inside one line is a single step.
+ *   1. lines past the end of the old bootloader's contents get the new contents: the old one does not
+ *      refer to them (a new signing key, for example)
+ *   2. at most one other line, outside the vector table, changes in one write: from then on the new
+ *      bootloader runs (a changed setting, a few patched instructions, the pointer to the new key)
+ *   3. lines past the end of the new bootloader's contents are blanked: the new one does not refer to them
+ * Anything else is refused before the first write.
+ */
+static int patch_lines(uint32_t dst, enum source s, const char *what)
+{
+	uint32_t old_end = content_end(dst, s, false), new_end = content_end(dst, s, true);
+	uint32_t live = UINT32_MAX, before = 0, after = 0, others = 0;
+	uint8_t a[16], b[16];
+	int err = 0;
+
+	for (uint32_t line = 0; line < BL_SIZE; line += 16) {
+		if (flash_read(flash, dst + line, a, 16) || src_read(s, line, b, 16)) {
+			return -EIO;
+		}
+		if (memcmp(a, b, 16) == 0) {
+			continue;
+		}
+		if (line >= old_end) {
+			before++;
+		} else if (line >= new_end) {
+			after++;
+		} else if (live == UINT32_MAX && line >= 16) {
+			live = line;
+		} else {
+			others++;
+		}
+	}
+	if (others) {
+		printk("info %s: refused: more than one line of the running bootloader differs, or its vector table: "
+		       "only one line is changed in place\n", what);
+		return -EINVAL;
+	}
+	if (before + after == 0 && live == UINT32_MAX) {
 		printk("info %s: nothing to change\n", what);
 		return 0;
 	}
-	if (n == UINT32_MAX || first < 16 || (first >> 4) != (last >> 4)) {
-		printk("info %s: refused, %u bytes differ from 0x%x to 0x%x: only changes inside one 16-byte line, "
-		       "outside the vector table, are made in place\n", what, n, first, last);
-		return -EINVAL;
+	for (uint32_t line = ROUND_UP(old_end, 16); line < BL_SIZE && err == 0; line += 16) {
+		err = write_line(dst, s, line, false, what);
 	}
-	uint32_t len = last - first + 1;
-	int err = flash_read(flash, dst + first, old, len);
-
-	err = err ? err : src_read(s, first, new, len);
-	err = err ? err : flash_write(flash, dst + first, new, len);
+	if (before) {
+		printk("info %s: %u line(s) past the end of the old contents (0x%x) written, result %d\n", what, before,
+		       dst + old_end, err);
+	}
+	if (err == 0 && live != UINT32_MAX) {
+		err = write_line(dst, s, live, true, what);
+	}
+	for (uint32_t line = ROUND_UP(new_end, 16); line < BL_SIZE && err == 0 && after; line += 16) {
+		err = write_line(dst, s, line, false, what);
+	}
+	if (after) {
+		printk("info %s: %u line(s) past the end of the new contents (0x%x) blanked, result %d\n", what, after,
+		       dst + new_end, err);
+	}
 	if (err == 0 && !same(dst, s, 0, BL_SIZE)) {
 		err = -EIO;
 	}
-	printk("info %s: %u bytes at 0x%x: ", what, len, dst + first);
-	for (uint32_t i = 0; i < len; i++) {
-		printk("%02x", old[i]);
-	}
-	printk(" -> ");
-	for (uint32_t i = 0; i < len; i++) {
-		printk("%02x", new[i]);
-	}
-	printk(", result %d, crc %08x\n", err, flash_crc(dst, BL_SIZE));
+	printk("info %s: result %d, crc %08x\n", what, err, flash_crc(dst, BL_SIZE));
 	return err;
 }
 
@@ -414,8 +502,8 @@ static void cmd_rehearse(void)
 		return;
 	}
 	/* in the copy: old -> new, compare with the new bootloader; then back, compare with the partition */
-	if (patch_one(BACKUP_ADDR, SRC_NEW, "rehearse-change") == 0 && flash_crc(BACKUP_ADDR, BL_SIZE) == NEW_BL_CRC32 &&
-	    patch_one(BACKUP_ADDR, SRC_PARTITION, "rehearse-undo") == 0 && backup_valid()) {
+	if (patch_lines(BACKUP_ADDR, SRC_NEW, "rehearse-change") == 0 && flash_crc(BACKUP_ADDR, BL_SIZE) == NEW_BL_CRC32 &&
+	    patch_lines(BACKUP_ADDR, SRC_PARTITION, "rehearse-undo") == 0 && backup_valid()) {
 		printk("OK rehearse\n");
 	} else {
 		printk("ERR rehearse\n");
@@ -430,7 +518,7 @@ static void cmd_patch(void)
 		printk("ERR patch: needs a backup of the installed bootloader first\n");
 		return;
 	}
-	if (patch_one(0, SRC_NEW, "patch-change") == 0 && flash_crc(0, BL_SIZE) == NEW_BL_CRC32) {
+	if (patch_lines(0, SRC_NEW, "patch-change") == 0 && flash_crc(0, BL_SIZE) == NEW_BL_CRC32) {
 		printk("OK patch\n");
 	} else {
 		printk("ERR patch\n");
@@ -443,7 +531,7 @@ static void cmd_unpatch(void)
 		printk("ERR unpatch: no valid backup\n");
 		return;
 	}
-	printk("%s unpatch\n", patch_one(0, SRC_BACKUP, "unpatch-change") == 0 ? "OK" : "ERR");
+	printk("%s unpatch\n", patch_lines(0, SRC_BACKUP, "unpatch-change") == 0 ? "OK" : "ERR");
 }
 
 static void cmd_roundtrip(void)

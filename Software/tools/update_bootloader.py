@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """Replace the Solar E-Ink board's bootloader over its USB-C port, without a J-Link.
 
-    update_bootloader.py [--port /dev/cu.usbserial-XXX] [--check]
+    update_bootloader.py [--port /dev/cu.usbserial-XXX] [--check] [--new-key]
 
 It installs the bootloader_update program as the application (through the bootloader that is on the
 board), lets it change the bootloader, checks the result and measures how fast the bootloader starts
 before and after. The application has to be installed again afterwards (build.sh <app> usb).
 
-Only the case "the new bootloader differs from the installed one inside one 16-byte flash line" is
-automated: that line is written in place, in one write, so the board holds a complete bootloader at
-every moment. With --check the script stops before that change (everything up to and including the
-rehearsal on a copy).
+Only the case "the new bootloader differs from the installed one inside one 16-byte flash line, plus
+the blank space past the end of either one's contents" is automated: the blank space nothing refers to
+is written first, then the line in one write, so the board holds a complete bootloader at every moment.
+With --check the script stops before that change (everything up to and including the rehearsal on a
+copy).
+
+--new-key: the new bootloader trusts a different signing key (mcuboot_new.bin in images.txt). The update
+program is signed with the old key, so after the change the board no longer starts it: the script checks
+that, and that the new bootloader answers over USB, and stops. Then install an application signed with
+the new key (build.sh signs with ~/.solar-eink-keys/signing-key.pem): build.sh clock usb.
 
 Keep the USB cable plugged in while it runs.
 """
@@ -94,6 +100,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--port')
     ap.add_argument('--check', action='store_true', help='stop before the bootloader is changed')
+    ap.add_argument('--new-key', action='store_true', help='the new bootloader trusts a different signing key')
     a = ap.parse_args()
     if not a.port:
         ports = sorted(glob.glob('/dev/cu.usbserial-*') + glob.glob('/dev/cu.SLAB_USBtoUART*'))
@@ -126,9 +133,8 @@ def main():
 
     if st['diff'] == '0':
         print('the bootloader is already the new one')
-    elif int(st['first'], 16) < 16 or int(st['first'], 16) >> 4 != int(st['last'], 16) >> 4:
-        sys.exit('%s bytes differ, not all in one 16-byte line: this needs the staged update, which this script '
-                 'does not automate' % st['diff'])
+    elif int(st['first'], 16) < 16:
+        sys.exit('the vector table differs: this needs the staged update, which this script does not automate')
     else:
         before = recovery_start_ms(p)
         print('bootloader start (reset to first answer), before: ' + ', '.join('%.0f ms' % t if t else 'no answer' for t in before))
@@ -139,6 +145,18 @@ def main():
             print('--check: stopped before the change')
             return
         print('  patch'); command(p, 'patch')
+        if a.new_key:
+            print('  wipe (the backup: the update program cannot start any more to use it)'); command(p, 'wipe')
+            u.hard_reset(p)
+            if status(p, wait=4, ask=False) or status(p):
+                sys.exit('the update program still starts: the new bootloader accepts the old key')
+            print('reset: the new bootloader refuses the update program, which is signed with the old key')
+            after = recovery_start_ms(p)
+            if not all(after):
+                sys.exit('the new bootloader does not answer in USB recovery')
+            print('bootloader start (reset to first answer), after: ' + ', '.join('%.0f ms' % t for t in after))
+            print('done. Install the application signed with the new key: ./build.sh clock usb')
+            return
 
     st = back_to_updater(p)                 # a real reset: the board now starts through the new bootloader
     if st['diff'] != '0' or st['partition_crc'] != new_crc:

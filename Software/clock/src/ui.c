@@ -399,8 +399,10 @@ void ui_draw_details(uint8_t *frame, const struct ui_details *d)
 	value(text, 214);
 
 	caption(T_FIRMWARE, 256);
+	value(d->version, 256);
+	gfx_font(&Roboto_Regular9pt_ro);        /* the build date, small, under the version */
 	snprintf(text, sizeof(text), "%d %s %d", d->build_day, month_name(d->build_mon, lang), d->build_year);
-	value(text, 256);
+	value(text, 284);
 }
 
 /* ---------------------------------------------------------------- settings */

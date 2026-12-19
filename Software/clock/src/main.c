@@ -47,6 +47,7 @@
  * service while phone setup is open (phone.c).
  */
 #include <string.h>
+#include <app_version.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
@@ -602,7 +603,7 @@ static void draw_screen(enum screen scr, const struct ui_settings *set)
 			.battery_level = in.mv_ok ? ui_battery_level(in.mv) : 0,
 			.range_ok = st.range_day != 0,
 			.temp_min_milli = st.temp_min_c10 * 100, .temp_max_milli = st.temp_max_c10 * 100,
-			.rh_min = st.rh_min, .rh_max = st.rh_max,
+			.rh_min = st.rh_min, .rh_max = st.rh_max, .version = APP_VERSION_STRING,
 		};
 
 		local_from_utc(BUILD_UNIX_TIME, st.tz_std_hours, st.dst_rule, &built);
@@ -1320,7 +1321,7 @@ int main(void)
 		st.n_alarm_wakes += alarm_fired ? 1 : 0;
 		st.last_wake_second = (uint8_t)(utc % 60);
 	}
-	LOG("\nSolar E-Ink clock, build %lu%s%s%s\n", (unsigned long)BUILD_UNIX_TIME, board_ok ? "" : " (board init failed)",
+	LOG("\nSolar E-Ink clock %s, build %lu%s%s%s\n", APP_VERSION_STRING, (unsigned long)BUILD_UNIX_TIME, board_ok ? "" : " (board init failed)",
 	    new_firmware ? " (new firmware: full refresh)" : "", lost ? " (the clock is not set)" : "");
 	if (usb) {
 		print_stats();

@@ -42,6 +42,7 @@ struct ui_details {
 	bool range_ok;                          /* today's lowest and highest readings */
 	int32_t temp_min_milli, temp_max_milli;
 	int rh_min, rh_max;                     /* percent */
+	const char *version;                    /* firmware version, "1.0.0" (clock/VERSION) */
 	int build_year, build_mon, build_day;   /* firmware date */
 };
 

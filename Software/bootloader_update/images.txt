@@ -1,8 +1,15 @@
-Bootloader images of board #1 (64 KB partition at 0x0, CRC-32 of the partition padded with 0xFF)
+Bootloader images of the Solar E-Ink v2 board (64 KB partition at 0x0, CRC-32 of the partition padded with 0xFF)
 
 mcuboot_installed_2026-12-11.bin   246ae728  as programmed with the J-Link (read back over USB)
 mcuboot_step1_no_lf_wait.bin       e1e33369  + byte 0x3a3c 02 -> 00: z_nrf_clock_control_lf_on(NOWAIT)
-mcuboot_new.bin                    cafdf2b6  + 8 bytes at 0x3a08: GRTC clock source = internal low-power RC
+mcuboot_step2_rc_grtc.bin          cafdf2b6  + 8 bytes at 0x3a08: GRTC clock source = internal low-power RC
                                              (movs r3,#1 ; orr.w r3,r3,#0x20000 ; nop  ->  CLKCFG = 0x00020001)
+                                             Board #1 from 2026-12-11, board #2 from 2026-12-18. Trusts MCUboot's
+                                             public sample key (root-ed25519.pem): anyone can sign images for it.
+mcuboot_new.bin                    45483030  + the project's signing key: its public half (44 bytes, DER, the same
+                                             as ../common/signing_key_public.pem) at 0xd7b0, past the end of the
+                                             code, and the key table's pointer at 0xb86c moved to it (0xd07e ->
+                                             0xd7b0). The sample key stays in the image, unused. Starts only images
+                                             signed with the project's key.
 
 mcuboot_new.bin is what bootloader_update embeds (tools/make_bootloader_header.py).
