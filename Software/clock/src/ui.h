@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "archive.h"
 #include "history.h"
 
 struct ui_clock {
@@ -33,7 +34,7 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d);
  */
 enum ui_label { UI_LABEL_NONE, UI_LABEL_INFO, UI_LABEL_SETTINGS, UI_LABEL_GRAPHS, UI_LABEL_OK, UI_LABEL_DONE,
 		UI_LABEL_MINUS, UI_LABEL_PLUS, UI_LABEL_MANUAL, UI_LABEL_OFF, UI_LABEL_CANCEL,
-		UI_LABEL_DAY, UI_LABEL_WEEK, UI_LABEL_TEMP, UI_LABEL_RH, UI_LABEL_BATTERY };
+		UI_LABEL_DAY, UI_LABEL_WEEK, UI_LABEL_TEMP, UI_LABEL_RH, UI_LABEL_BATTERY, UI_LABEL_MONTH, UI_LABEL_YEAR };
 void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum ui_label btn2);
 
 struct ui_details {
@@ -85,10 +86,14 @@ void ui_draw_setup(uint8_t *frame, const char *url, const char *code, const char
 enum ui_off { UI_OFF_CONFIRM, UI_OFF_OWNER, UI_OFF_FACTORY };
 void ui_draw_off(uint8_t *frame, enum ui_off kind);
 
-/* A graph of one reading from the history, over the last 24 hours or 7 days: a line that breaks where
- * readings are missing, a scale that fits the readings shown, local hours or weekdays under it, and
- * for the battery a bar where USB power was present. The top row is left free for the button labels.
+/* A graph of one reading, over the last 24 hours or 7 days from the five-minute history, or over the last
+ * 30 days or year from the hourly archive: a line that breaks where readings are missing, from the archive
+ * with a gray band from the lowest reading to the highest, a scale that fits the readings shown, local
+ * hours, weekdays, dates or months under it, and for the battery a bar where USB power was present. The
+ * top row is left free for the button labels.
  */
+#define UI_GRAPH_HOURLY_S (8 * 86400U)  /* a longer span comes from the archive */
+
 enum { UI_GRAPH_TEMP, UI_GRAPH_RH, UI_GRAPH_BATTERY, UI_GRAPH_COUNT };
 
 struct ui_graph {
@@ -98,6 +103,8 @@ struct ui_graph {
 	int tz_std_hours, dst_rule;     /* local time, for the hours and days under the graph */
 	const struct history_entry *e;  /* the history, oldest first */
 	int n;
+	bool (*hour)(int i, struct archive_hour *out);  /* the archive: its i-th oldest hour, false if none */
+	int hours;
 };
 
 void ui_draw_graph(uint8_t *frame, const struct ui_graph *g);

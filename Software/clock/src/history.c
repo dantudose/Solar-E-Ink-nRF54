@@ -158,6 +158,11 @@ bool history_due(uint32_t utc)
 	return load() != 0 || h.count == 0 || utc / HISTORY_INTERVAL_S > h.base + h.newest;
 }
 
+uint32_t history_newest(void)
+{
+	return load() != 0 || h.count == 0 ? 0 : (h.base + h.newest) * HISTORY_INTERVAL_S;
+}
+
 int history_read(struct history_entry *out, int max)
 {
 	static struct stored buf[CHUNK];

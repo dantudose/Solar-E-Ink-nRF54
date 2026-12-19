@@ -4,6 +4,10 @@ Newest first. `../release.sh` publishes the version in `VERSION` on the update p
 (https://dantudose.github.io/solar-e-ink/update/), with the `en:` and `ro:` lines under its heading as the
 release notes the page shows.
 
+## 1.3.0
+en: Graphs over 30 days and 12 months: every hour the clock keeps its average, lowest and highest readings, 4.8 years of them, in its own memory. The first time, it takes in the week it already has.
+ro: Grafice pe 30 de zile și 12 luni: la fiecare oră ceasul păstrează media, minimul și maximul citirilor, 4,8 ani dintre ele, în memoria lui. Prima dată preia săptămâna pe care o are deja.
+
 ## 1.2.1
 en: 12-hour time: the hours and minutes are centred, with a smaller am / pm next to them.
 ro: Ora în format de 12 ore: orele și minutele sunt centrate, cu am / pm mai mic lângă ele.

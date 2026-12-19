@@ -39,8 +39,11 @@
  * the code runs as it does on battery, and "ship" / "off" switch off into ship mode).
  *
  * Every five minutes the readings go into the history, a week of them kept in the FRAM (history.c),
- * which the graphs screen draws: temperature, humidity or the battery, over 24 hours or 7 days.
+ * and as each hour ends, its average, lowest and highest go into the archive, 4.8 years of hours in
+ * the RRAM (archive.c). The graphs screen draws them: temperature, humidity or the battery, over 24
+ * hours or 7 days from the history, over 30 days or a year from the archive.
  * Console: H prints the end of the history, Hall all of it, Hclear empties it, Hdemo fills it with a made-up week.
+ * A does the same for the archive (Aall, Aclear, Ademo with a made-up year), and Aupdate brings it up to date.
  *
  * The radio sends the readings at every minute update as a BTHome broadcast (bthome.c) while the
  * display refreshes, if that is switched on in the settings (off out of the box), and runs the setup
@@ -58,6 +61,7 @@
 #include "ble.h"
 #include "bthome.h"
 #include "epd.h"
+#include "archive.h"
 #include "history.h"
 #include "history_demo.h"
 #include "phone.h"
@@ -343,6 +347,23 @@ static int32_t tenths(int32_t milli)
 	return milli >= 0 ? (milli + 50) / 100 : -((-milli + 50) / 100);
 }
 
+/* A new hour has begun: the hours before it go from the history into the archive. It reads the whole
+ * history, so the first time it also brings in the week before; the graphs use the same copy.
+ */
+static void archive_step(uint32_t now)
+{
+	int64_t start = k_uptime_get();
+	int n = history_read(hist, HISTORY_CAPACITY);
+	int stored = n < 0 ? n : archive_update(hist, n, now);
+
+	hist_n = MAX(n, 0);
+	if (stored < 0) {
+		LOG("archive: error %d\n", stored);
+	} else {
+		LOG("archive: %d hours stored, %d in all (%lld ms)\n", stored, archive_count(), k_uptime_get() - start);
+	}
+}
+
 static void read_inputs(void)
 {
 	bool lost = false;
@@ -384,19 +405,24 @@ static void read_inputs(void)
 			.mv = in.mv_ok ? (int16_t)CLAMP(in.mv, 1, 32767) : HISTORY_NO_MV,
 			.flags = (in.usb ? HISTORY_F_USB : 0) | (st.low_battery ? HISTORY_F_STOPPED : 0),
 		};
+		uint32_t before = history_newest();
 		int err = history_add(&e);
 
 		if (err < 0) {
 			LOG("history: FRAM error %d\n", err);
 		} else if (err > 0) {
 			LOG("history: entry stored\n");
+			if (before / ARCHIVE_HOUR_S != e.t / ARCHIVE_HOUR_S) {
+				archive_step(e.t);
+			}
 		}
 	}
 }
 
 /* Set the clock. If it had the time before, the history moves by the same correction, so that each
  * entry keeps the time it had on the clock face. (A clock that had lost the time stored no entries
- * meanwhile.)
+ * meanwhile.) The archive's hours stay where they are, but set back, the clock forgets the hours that
+ * have not happened yet.
  */
 static int clock_set(uint32_t utc, bool had_time)
 {
@@ -408,6 +434,9 @@ static int clock_set(uint32_t utc, bool had_time)
 	if (err == 0 && shift) {
 		int herr = history_shift((int32_t)(utc - before));
 
+		if (herr == 0 && utc + HISTORY_INTERVAL_S / 2 <= before) {
+			herr = archive_cut(utc);
+		}
 		if (herr) {
 			LOG("history: FRAM error %d\n", herr);
 		}
@@ -581,7 +610,8 @@ static bool arm_next_minute(void)
 enum screen { SCR_FACE, SCR_DETAILS, SCR_SETTINGS, SCR_SETUP, SCR_OFF, SCR_GRAPH };
 
 static int graph_kind;          /* UI_GRAPH_...: what the graphs screen shows */
-static bool graph_week;         /* over the last 7 days; otherwise the last 24 hours */
+static int graph_span;          /* over the last 24 hours, 7 days, 30 days or year */
+static const uint32_t graph_spans[] = { 86400U, 7 * 86400U, 30 * 86400U, 365 * 86400U };
 
 static void draw_screen(enum screen scr, const struct ui_settings *set)
 {
@@ -589,15 +619,22 @@ static void draw_screen(enum screen scr, const struct ui_settings *set)
 		draw_face();
 		ui_draw_labels(frame_new, UI_LABEL_INFO, UI_LABEL_SETTINGS, UI_LABEL_GRAPHS);
 	} else if (scr == SCR_GRAPH) {
-		/* the middle button names the graph it leads to */
+		/* the left and middle buttons name the span and the graph they lead to */
 		static const enum ui_label next[UI_GRAPH_COUNT] = { UI_LABEL_RH, UI_LABEL_BATTERY, UI_LABEL_TEMP };
+		static const enum ui_label next_span[ARRAY_SIZE(graph_spans)] = {
+			UI_LABEL_WEEK, UI_LABEL_MONTH, UI_LABEL_YEAR, UI_LABEL_DAY,
+		};
 		struct ui_graph g = {
-			.kind = graph_kind, .now = in.utc, .span_s = graph_week ? 7 * 86400U : 86400U,
+			.kind = graph_kind, .now = in.utc, .span_s = graph_spans[graph_span],
 			.tz_std_hours = st.tz_std_hours, .dst_rule = st.dst_rule, .e = hist, .n = hist_n,
+			.hour = archive_get, .hours = graph_spans[graph_span] > UI_GRAPH_HOURLY_S ? archive_count() : 0,
 		};
 
+		int64_t start = k_uptime_get();
+
 		ui_draw_graph(frame_new, &g);
-		ui_draw_labels(frame_new, graph_week ? UI_LABEL_DAY : UI_LABEL_WEEK, next[graph_kind], UI_LABEL_OK);
+		LOG("graphs: drawn in %lld ms, %d hours in the archive\n", k_uptime_get() - start, g.hours);
+		ui_draw_labels(frame_new, next_span[graph_span], next[graph_kind], UI_LABEL_OK);
 	} else if (scr == SCR_DETAILS) {
 		struct civil built;
 		struct ui_details d = {
@@ -828,6 +865,7 @@ static void ship_enter(bool factory)
 		st.setup_boots = STATE_SETUP_BOOTS_NEW;
 		st.range_day = 0;
 		history_clear();                /* a new owner starts with an empty history */
+		archive_clear();
 		ui_set_language(st.lang);
 	}
 	rtc_alarm_off();
@@ -940,7 +978,7 @@ static void session(enum screen start)
 					scr = SCR_GRAPH;
 					clean = true;
 					graph_kind = UI_GRAPH_TEMP;
-					graph_week = false;
+					graph_span = 0;
 					hist_n = history_read(hist, HISTORY_CAPACITY);
 					LOG("buttons: graphs, %d entries in the history\n", hist_n);
 					hist_n = MAX(hist_n, 0);
@@ -960,7 +998,7 @@ static void session(enum screen start)
 				}
 			} else if (scr == SCR_GRAPH) {
 				if (pressed & BIT(0)) {
-					graph_week = !graph_week;
+					graph_span = (graph_span + 1) % (int)ARRAY_SIZE(graph_spans);
 				} else if (pressed & BIT(1)) {
 					graph_kind = (graph_kind + 1) % UI_GRAPH_COUNT;
 				} else {
@@ -1096,6 +1134,78 @@ static void history_console(const char *arg)
 	}
 }
 
+/* A: how much the archive holds and its last hours (Aall: every hour); Aclear empties it; Ademo replaces it with a
+ * made-up year up to the last hour, to look at the graphs on the bench (Aclear afterwards: the next hour brings the
+ * history's week back in); Aupdate stores the hours that are over now, as the start of a new hour does.
+ */
+static void archive_console(const char *arg)
+{
+	int64_t start = k_uptime_get();
+	struct archive_hour h;
+	int err = 0;
+
+	if (strcmp(arg, "clear") == 0) {
+		err = archive_clear();
+		printk("archive cleared (%d, %lld ms)\n", err, k_uptime_get() - start);
+		return;
+	}
+	if (strcmp(arg, "demo") == 0 || strcmp(arg, "update") == 0) {
+		read_inputs();
+		if (!in.time_ok) {
+			printk("set the clock first\n");
+			return;
+		}
+	}
+	if (strcmp(arg, "demo") == 0) {
+		int n = 0, hours = 365 * 24;
+
+		err = archive_clear();
+		for (int i = 0; i < hours && err >= 0; i++) {
+			if (archive_demo(in.utc / ARCHIVE_HOUR_S * ARCHIVE_HOUR_S, i, hours, st.tz_std_hours, st.dst_rule, &h)) {
+				err = archive_add(&h);
+				n += err > 0;
+			}
+		}
+		printk("archive: %d made-up hours%s (%lld ms); Aclear removes them\n", n, err < 0 ? " (RRAM error)" : "",
+		       k_uptime_get() - start);
+		start = k_uptime_get();
+	}
+	if (strcmp(arg, "update") == 0) {
+		archive_step(in.utc);
+		start = k_uptime_get();
+	}
+	int n = archive_count();
+	uint32_t newest = archive_newest();
+
+	printk("archive: %d hours (%lld ms to read it), newest %u (UTC)\n", n, k_uptime_get() - start, newest);
+	for (int i = strcmp(arg, "all") == 0 ? 0 : MAX(n - 6, 0); i < n; i++) {
+		char temp[3][16], rh[3][16], mv[16] = "--";
+		struct civil lt;
+
+		if (!archive_get(i, &h)) {
+			printk("  %d: damaged\n", i);
+			continue;
+		}
+		const int16_t t3[3] = { h.temp_c10, h.temp_min_c10, h.temp_max_c10 };
+		const int16_t r3[3] = { h.rh_c10, h.rh_min_c10, h.rh_max_c10 };
+
+		for (int k = 0; k < 3; k++) {
+			int t10 = t3[k] < 0 ? -t3[k] : t3[k];
+
+			snprintk(temp[k], sizeof(temp[k]), t3[k] == HISTORY_NO_TEMP ? "--" : "%s%d.%d", t3[k] < 0 ? "-" : "",
+				 t10 / 10, t10 % 10);
+			snprintk(rh[k], sizeof(rh[k]), r3[k] == HISTORY_NO_RH ? "--" : "%d.%d", r3[k] / 10, r3[k] % 10);
+		}
+		if (h.mv != HISTORY_NO_MV) {
+			snprintk(mv, sizeof(mv), "%d", h.mv);
+		}
+		local_from_utc(h.t, st.tz_std_hours, st.dst_rule, &lt);
+		printk("  %02d.%02d.%04d %02d:00  %s C (%s..%s)  %s %% (%s..%s)  %s mV  %d readings%s%s\n", lt.day, lt.mon,
+		       lt.year, lt.hour, temp[0], temp[1], temp[2], rh[0], rh[1], rh[2], mv, h.readings,
+		       (h.flags & HISTORY_F_USB) ? "  USB" : "", (h.flags & HISTORY_F_STOPPED) ? "  stopped" : "");
+	}
+}
+
 static uint32_t number(const char *p)
 {
 	uint32_t v = 0;
@@ -1162,6 +1272,9 @@ static void usb_idle(enum present_mode *mode)
 			}
 			if (line[0] == 'H') {
 				history_console(&line[1]);
+			}
+			if (line[0] == 'A') {
+				archive_console(&line[1]);
 			}
 			if (line[0] == 'E') {
 				/* bench: the battery-empty screen, until the next minute brings the clock back */

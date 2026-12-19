@@ -79,7 +79,8 @@ enum { T_NOT_SET, T_INFO, T_SETTINGS_BUTTON, T_GRAPHS, T_OK, T_DONE,
        T_OFF, T_CANCEL, T_OFF_QUESTION, T_OFF_TITLE, T_OFF_KEEPS, T_OFF_HINT_1, T_OFF_HINT_2, T_WELCOME_HINT,
        T_BLUETOOTH, T_SWITCHED_OFF, T_SWITCHED_ON,
        T_DAY, T_WEEK, T_TEMP_SHORT, T_RH_SHORT, T_TEMPERATURE, T_HUMIDITY, T_LAST_DAY, T_LAST_WEEK,
-       T_NO_DATA, T_NO_DATA_HINT, T_CHARGER_CHARGING, T_CHARGER_FULL, T_CHARGER_DISCONNECTED, T_COUNT };
+       T_NO_DATA, T_NO_DATA_HINT, T_CHARGER_CHARGING, T_CHARGER_FULL, T_CHARGER_DISCONNECTED,
+       T_MONTH, T_YEAR, T_LAST_MONTH, T_LAST_YEAR, T_NO_DATA_HINT_HOURLY, T_COUNT };
 
 static const char *const texts[LANG_COUNT][T_COUNT] = {
 	[LANG_RO] = {
@@ -94,6 +95,7 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"24 h", "7 zile", "Temp.", "Umid.", "Temperatură", "Umiditate", "ultimele 24 de ore", "ultimele 7 zile",
 		"Fără date", "O citire la fiecare 5 minute",
 		"Regulator: baterie conectată, activ", "Regulator: baterie conectată, plină", "Regulator: baterie deconectată",
+		"30 zile", "1 an", "ultimele 30 de zile", "ultimele 12 luni", "O medie la fiecare oră",
 	},
 	[LANG_EN] = {
 		"Time is not set", "Info", "Setup", "Graphs", "OK", "Done",
@@ -107,6 +109,7 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"24 h", "7 days", "Temp.", "Humid.", "Temperature", "Humidity", "last 24 hours", "last 7 days",
 		"No readings", "One reading every 5 minutes",
 		"Charger: battery connected, charging", "Charger: battery connected, full", "Charger: battery disconnected",
+		"30 days", "1 year", "last 30 days", "last 12 months", "One average every hour",
 	},
 };
 static const char *const language_name[LANG_COUNT] = { "Română", "English" };  /* each in its own language */
@@ -390,7 +393,8 @@ void ui_draw_labels(uint8_t *frame, enum ui_label btn0, enum ui_label btn1, enum
 				    [UI_LABEL_GRAPHS] = T_GRAPHS, [UI_LABEL_OK] = T_OK, [UI_LABEL_DONE] = T_DONE,
 				    [UI_LABEL_MANUAL] = T_MANUAL, [UI_LABEL_OFF] = T_OFF, [UI_LABEL_CANCEL] = T_CANCEL,
 				    [UI_LABEL_DAY] = T_DAY, [UI_LABEL_WEEK] = T_WEEK, [UI_LABEL_TEMP] = T_TEMP_SHORT,
-				    [UI_LABEL_RH] = T_RH_SHORT, [UI_LABEL_BATTERY] = T_BATTERY };
+				    [UI_LABEL_RH] = T_RH_SHORT, [UI_LABEL_BATTERY] = T_BATTERY, [UI_LABEL_MONTH] = T_MONTH,
+				    [UI_LABEL_YEAR] = T_YEAR };
 	const enum ui_label label[3] = { btn0, btn1, btn2 };
 
 	gfx_target(frame);
@@ -794,15 +798,24 @@ static int graph_x(const struct ui_graph *g, uint32_t t)
 	return graph_left + (int)((uint64_t)(t - t0) * (GRAPH_RIGHT - graph_left) / g->span_s);
 }
 
-/* Under the graph: local hours (every six) over a day, weekdays over a week; with `lines`, a dotted
- * line up from each six hours or midnight
+enum span { SPAN_DAY, SPAN_WEEK, SPAN_MONTH, SPAN_YEAR };
+
+static enum span span_of(const struct ui_graph *g)
+{
+	return g->span_s <= 2 * 86400U ? SPAN_DAY : g->span_s <= UI_GRAPH_HOURLY_S ? SPAN_WEEK :
+	       g->span_s <= 60 * 86400U ? SPAN_MONTH : SPAN_YEAR;
+}
+
+/* Under the graph: local hours (every six) over a day, weekdays over a week, the date of each Monday over
+ * 30 days, every other month over a year (January, March ...: a month is narrower than its name); with
+ * `lines`, a dotted line up from each six hours, midnight, Monday or first of the month
  */
 static void time_axis(const struct ui_graph *g, bool lines)
 {
 	uint32_t t0 = g->now - g->span_s;
-	bool week = g->span_s > 2 * 86400U;
-	int prev_x = graph_left, prev_wday = -1;
-	char text[8];
+	enum span span = span_of(g);
+	int prev_x = graph_left, prev = -1;
+	char text[12];
 
 	gfx_font(&Roboto_Regular9pt_ro);
 	for (uint32_t t = (t0 / 3600U + 1) * 3600U; ; t += 3600U) {
@@ -811,10 +824,14 @@ static void time_axis(const struct ui_graph *g, bool lines)
 		int x = end ? GRAPH_RIGHT : graph_x(g, t);
 
 		local_from_utc(end ? g->now : t, g->tz_std_hours, g->dst_rule, &lt);
-		if (!week && !end && lt.hour % 6 == 0) {
+		if ((span == SPAN_DAY && !end && lt.hour % 6 == 0) || (span == SPAN_MONTH && !end && lt.hour == 0 && lt.wday == 1)) {
 			int w;
 
-			snprintf(text, sizeof(text), "%02d:00", lt.hour);
+			if (span == SPAN_DAY) {
+				snprintf(text, sizeof(text), "%02d:00", lt.hour);
+			} else {
+				snprintf(text, sizeof(text), "%d %s", lt.day, month_name(lt.mon, lang));
+			}
 			w = gfx_text_width(text);
 			if (lines) {
 				dotted_vline(x, GRAPH_TOP, GRAPH_BOTTOM);
@@ -823,19 +840,24 @@ static void time_axis(const struct ui_graph *g, bool lines)
 				centered_at(text, x, GRAPH_TIME);
 			}
 		}
-		if (week && (end || lt.hour == 0)) {
-			/* the day that ends here, written between its midnights if there is room */
-			int wday = end ? lt.wday : (lt.wday + 6) % 7;
-			const char *name = weekday_name(wday, lang, true);
+		if ((span == SPAN_WEEK && (end || lt.hour == 0)) || (span == SPAN_YEAR && (end || (lt.hour == 0 && lt.day == 1)))) {
+			/* the day or month that ends here, written between its starts if there is room */
+			int which = span == SPAN_WEEK ? (end ? lt.wday : (lt.wday + 6) % 7) : (end ? lt.mon : (lt.mon + 10) % 12 + 1);
+			const char *name = span == SPAN_WEEK ? weekday_name(which, lang, true) : month_name(which, lang);
 
-			if (x - prev_x >= gfx_text_width(name) + 6 && wday != prev_wday) {
-				centered_at(name, (prev_x + x) / 2, GRAPH_TIME);
+			int w = gfx_text_width(name), cx = (prev_x + x) / 2;
+
+			if (span == SPAN_WEEK && x - prev_x >= w + 6 && which != prev) {
+				centered_at(name, cx, GRAPH_TIME);
+			}
+			if (span == SPAN_YEAR && which % 2 == 1 && x - prev_x >= 12 && cx - w / 2 >= 1 && cx + w / 2 <= EPD_W - 2) {
+				centered_at(name, cx, GRAPH_TIME);
 			}
 			if (!end && lines) {
 				dotted_vline(x, GRAPH_TOP, GRAPH_BOTTOM);
 			}
 			prev_x = x;
-			prev_wday = wday;
+			prev = which;
 		}
 		if (end) {
 			break;
@@ -857,6 +879,62 @@ static int scale_width(int kind, const char *text)
 	return gfx_text_width(text) + (kind == UI_GRAPH_TEMP ? 7 : 0);         /* the degree ring */
 }
 
+/* An hour's reading for a graph, with its lowest and highest; false where the hour has none */
+static bool hour_value(int kind, const struct archive_hour *h, int32_t *v, int32_t *low, int32_t *high)
+{
+	bool ok;
+
+	switch (kind) {
+	case UI_GRAPH_TEMP:
+		*v = h->temp_c10, *low = h->temp_min_c10, *high = h->temp_max_c10;
+		ok = h->temp_c10 != HISTORY_NO_TEMP;
+		break;
+	case UI_GRAPH_RH:
+		*v = h->rh_c10, *low = h->rh_min_c10, *high = h->rh_max_c10;
+		ok = h->rh_c10 >= 0;
+		break;
+	default:
+		*v = *low = *high = h->mv;
+		ok = h->mv > 0;
+	}
+	*low = MIN(*low, *v);
+	*high = MAX(*high, *v);
+	return ok;
+}
+
+/* The first hour of the archive at or after t0 (its hours are in order) */
+static int first_hour(const struct ui_graph *g, uint32_t t0)
+{
+	struct archive_hour h;
+	int lo = 0, hi = g->hours;
+
+	while (lo < hi) {
+		int mid = lo + (hi - lo) / 2;
+
+		if (!g->hour(mid, &h) || h.t < t0) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	return lo;
+}
+
+/* Gray, every other pixel, from y0 down to y1 in column x */
+static void band(int x, int y0, int y1)
+{
+	for (int y = y0; y <= y1; y++) {
+		if ((x + y) & 1) {
+			gfx_pixel(x, y);
+		}
+	}
+}
+
+static int32_t rounded_div(int32_t a, int32_t b)
+{
+	return a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b);
+}
+
 void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
 {
 	static const int titles[UI_GRAPH_COUNT] = { T_TEMPERATURE, T_HUMIDITY, T_BATTERY };
@@ -864,10 +942,14 @@ void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
 	static const int32_t steps[UI_GRAPH_COUNT][5] = {
 		{ 10, 20, 50, 100, 200 }, { 10, 20, 50, 100, 200 }, { 50, 100, 200, 500, 1000 },
 	};
+	static const int span_titles[] = { T_LAST_DAY, T_LAST_WEEK, T_LAST_MONTH, T_LAST_YEAR };
 	int kind = CLAMP(g->kind, 0, UI_GRAPH_COUNT - 1);
 	uint32_t t0 = g->now - g->span_s;
-	int32_t vmin = INT32_MAX, vmax = INT32_MIN, v;
+	int32_t vmin = INT32_MAX, vmax = INT32_MIN, v, hlow, hhigh;
+	bool hourly = g->span_s > UI_GRAPH_HOURLY_S && g->hour;
 	int first = g->n;               /* the first entry inside the graph */
+	int hfirst = hourly ? first_hour(g, t0) : 0;    /* the first hour */
+	struct archive_hour h;
 	bool usb = false;
 	char text[32], low[12], high[12];
 
@@ -878,7 +960,7 @@ void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
 	gfx_print(T(titles[kind]));
 	int title_end = gfx_cursor_x();
 
-	for (int i = g->n - 1; i >= 0 && g->e[i].t >= t0; i--) {
+	for (int i = g->n - 1; !hourly && i >= 0 && g->e[i].t >= t0; i--) {
 		first = i;
 		if (g->e[i].t <= g->now && graph_value(kind, &g->e[i], &v)) {
 			vmin = MIN(vmin, v);
@@ -886,8 +968,15 @@ void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
 			usb |= (g->e[i].flags & HISTORY_F_USB) != 0;
 		}
 	}
+	for (int i = hfirst; hourly && i < g->hours; i++) {
+		if (g->hour(i, &h) && h.t < g->now && hour_value(kind, &h, &v, &hlow, &hhigh)) {
+			vmin = MIN(vmin, hlow);
+			vmax = MAX(vmax, hhigh);
+			usb |= (h.flags & HISTORY_F_USB) != 0;
+		}
+	}
 	gfx_font(&Roboto_Regular9pt_ro);
-	value(T(g->span_s > 2 * 86400U ? T_LAST_WEEK : T_LAST_DAY), GRAPH_SPAN);
+	value(T(span_titles[span_of(g)]), GRAPH_SPAN);
 
 	if (vmin > vmax) {
 		graph_left = 0;
@@ -896,7 +985,8 @@ void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
 		gfx_font(&Roboto_Regular17pt_ro);
 		centered_at(T(T_NO_DATA), (graph_left + GRAPH_RIGHT) / 2, (GRAPH_TOP + GRAPH_BOTTOM) / 2);
 		gfx_font(&Roboto_Regular9pt_ro);
-		centered_at(T(T_NO_DATA_HINT), (graph_left + GRAPH_RIGHT) / 2, (GRAPH_TOP + GRAPH_BOTTOM) / 2 + 28);
+		centered_at(T(hourly ? T_NO_DATA_HINT_HOURLY : T_NO_DATA_HINT), (graph_left + GRAPH_RIGHT) / 2,
+			    (GRAPH_TOP + GRAPH_BOTTOM) / 2 + 28);
 		return;
 	}
 
@@ -953,7 +1043,15 @@ void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
 
 	/* USB power: shaded, and named after the title */
 	if (kind == UI_GRAPH_BATTERY && usb) {
-		for (int i = first; i < g->n; i++) {
+		for (int i = hfirst; hourly && i < g->hours; i++) {
+			if (g->hour(i, &h) && (h.flags & HISTORY_F_USB) && h.t < g->now) {
+				int x0 = graph_x(g, h.t);
+
+				/* at least two pixels wide, or the gray may miss it */
+				shade(x0, GRAPH_TOP, MAX(graph_x(g, MIN(h.t + ARCHIVE_HOUR_S, g->now)), x0 + 1), GRAPH_BOTTOM - 1);
+			}
+		}
+		for (int i = first; !hourly && i < g->n; i++) {
 			if ((g->e[i].flags & HISTORY_F_USB) && g->e[i].t <= g->now) {
 				shade(graph_x(g, g->e[i].t), GRAPH_TOP, graph_x(g, MIN(g->e[i].t + HISTORY_INTERVAL_S, g->now)),
 				      GRAPH_BOTTOM - 1);
@@ -974,12 +1072,66 @@ void ui_draw_graph(uint8_t *frame, const struct ui_graph *g)
 	}
 
 	/* the readings, joined where they follow each other; a gap stays open */
-	uint32_t gap = MAX(3 * HISTORY_INTERVAL_S, 2 * g->span_s / (GRAPH_RIGHT - graph_left));
+	uint32_t gap = MAX(3 * (hourly ? ARCHIVE_HOUR_S : HISTORY_INTERVAL_S), 2 * g->span_s / (GRAPH_RIGHT - graph_left));
 	bool joined = false;
 	uint32_t pt = 0;
 	int px = 0, py = 0;
 
-	for (int i = first; i < g->n; i++) {
+	/* from the archive, its hours taken together by column of pixels (over 30 days) or by local day (over a
+	 * year, where a column is about a day but not quite): a gray band from their lowest reading to the
+	 * highest, and the line through their averages
+	 */
+	bool by_day = span_of(g) == SPAN_YEAR;
+	int32_t key = -1, csum = 0, cmin = 0, cmax = 0;
+	uint32_t cfirst = 0, clast = 0;
+	int cn = 0;
+
+	for (int i = hfirst; hourly && i <= g->hours; i++) {
+		bool have = i < g->hours && g->hour(i, &h) && h.t < g->now && hour_value(kind, &h, &v, &hlow, &hhigh);
+		int32_t k = -1;
+
+		if (have && by_day) {
+			struct civil lt;
+
+			local_from_utc(h.t, g->tz_std_hours, g->dst_rule, &lt);
+			k = (int32_t)(unix_from_civil(lt.year, lt.mon, lt.day, 0, 0, 0) / 86400U);
+		} else if (have) {
+			k = graph_x(g, h.t + ARCHIVE_HOUR_S / 2);
+		}
+		if (cn > 0 && k != key && (have || i == g->hours)) {
+			int col = MIN(graph_x(g, cfirst + (clast + ARCHIVE_HOUR_S - cfirst) / 2), GRAPH_RIGHT);
+			int y = GRAPH_Y(rounded_div(csum, cn));
+
+			band(col, GRAPH_Y(cmax), GRAPH_Y(cmin));
+			if (joined && cfirst - pt <= gap) {
+				thick_line(px, py, col, y);
+			} else {
+				gfx_fill_rect(col, y, 2, 2);
+			}
+			joined = true;
+			pt = clast;
+			px = col;
+			py = y;
+			cn = 0;
+		}
+		if (!have) {
+			continue;
+		}
+		if (cn == 0) {
+			key = k;
+			cmin = hlow;
+			cmax = hhigh;
+			csum = 0;
+			cfirst = h.t;
+		}
+		cmin = MIN(cmin, hlow);
+		cmax = MAX(cmax, hhigh);
+		csum += v;
+		clast = h.t;
+		cn++;
+	}
+
+	for (int i = first; !hourly && i < g->n; i++) {
 		const struct history_entry *e = &g->e[i];
 
 		if (e->t > g->now || !graph_value(kind, e, &v)) {

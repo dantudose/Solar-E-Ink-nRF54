@@ -1,4 +1,5 @@
 #include "history_demo.h"
+#include <zephyr/sys/util.h>
 #include "timeutil.h"
 
 /* cos(2 pi (h - 15) / 24) x 1000 for h = 0..24: warmest at 15:00 */
@@ -7,11 +8,17 @@ static const int16_t day_wave[25] = {
 	866, 966, 1000, 966, 866, 707, 500, 259, 0, -259, -500, -707,
 };
 
+/* day_wave at x minutes of its 24 "hours" (0 to 1439) */
+static int cos24(int x)
+{
+	int a = day_wave[x / 60], b = day_wave[x / 60 + 1];
+
+	return a + (b - a) * (x % 60) / 60;
+}
+
 static int wave(const struct civil *lt)
 {
-	int a = day_wave[lt->hour], b = day_wave[lt->hour + 1];
-
-	return a + (b - a) * lt->min / 60;
+	return cos24(lt->hour * 60 + lt->min);
 }
 
 static int noise(uint32_t t, int range)         /* the same for the same t: -range..range */
@@ -61,8 +68,49 @@ int history_demo(uint32_t end, int tz_std_hours, int dst_rule, struct history_en
 			.temp_c10 = (int16_t)(215 + 25 * w / 1000 + shift + noise(t, 1)),
 			.rh_c10 = (int16_t)(470 - 90 * w / 1000 - shift * 4 / 3 + noise(t + 7, 4)),
 			.mv = (int16_t)(mv + (usb ? noise(t, 40) : noise(t, 3))),
-			.flags = usb ? HISTORY_F_USB : 0,
+			.flags = (usb ? HISTORY_F_USB : 0) | HISTORY_F_DEMO,
 		};
 	}
 	return n;
+}
+
+static int hash(uint32_t x, int range)          /* the same for the same x: 0..range-1 */
+{
+	return (int)((x * 2654435761U) >> 16) % range;
+}
+
+/* Warmer and more humid in summer (warmest around 19 July), a cool and a warm spell now and then, more
+ * sun for the battery in summer, USB power on a day now and then, and on others the clock off at night
+ */
+bool archive_demo(uint32_t end, int i, int n, int tz_std_hours, int dst_rule, struct archive_hour *out)
+{
+	uint32_t t = end - (uint32_t)(n - i) * 3600U;
+	struct civil lt;
+
+	local_from_utc(t, tz_std_hours, dst_rule, &lt);
+	uint32_t day = (uint32_t)(unix_from_civil(lt.year, lt.mon, lt.day, 0, 0, 0) / 86400U);
+	int doy = (int)(day - unix_from_civil(lt.year, 1, 1, 0, 0, 0) / 86400U);
+	int season = cos24((doy * 1440 / 365 + 111) % 1440);
+	int w = wave(&lt), spell = hash(day / 4, 31) - 15;
+	bool usb = hash(day, 29) == 0 && lt.hour >= 10 && lt.hour < 14;
+	int temp = 215 + 30 * season / 1000 + 20 * w / 1000 + spell;
+	int rh = CLAMP(450 + 100 * season / 1000 - 60 * w / 1000 - 2 * spell + hash(t, 21) - 10, 150, 900);
+	int mv = 3800 + 180 * season / 1000 + (lt.hour >= 8 && lt.hour < 18 ? 30 + 60 * w / 1000 : -20) + 3 * spell;
+
+	if (hash(day, 53) == 7 && lt.hour < 6) {
+		return false;                   /* off for the night */
+	}
+	*out = (struct archive_hour){
+		.t = t,
+		.temp_c10 = (int16_t)temp,
+		.temp_min_c10 = (int16_t)(temp - 3 - hash(t, 7)),
+		.temp_max_c10 = (int16_t)(temp + 3 + hash(t + 1, 7)),
+		.rh_c10 = (int16_t)(rh / 5 * 5),
+		.rh_min_c10 = (int16_t)((rh - 5 - hash(t + 2, 15)) / 5 * 5),
+		.rh_max_c10 = (int16_t)((rh + 5 + hash(t + 3, 15)) / 5 * 5),
+		.mv = (int16_t)(usb ? 4120 : CLAMP(mv, 3450, 4100) / 10 * 10),
+		.flags = usb ? HISTORY_F_USB : 0,
+		.readings = 12,
+	};
+	return true;
 }

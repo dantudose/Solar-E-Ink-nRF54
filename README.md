@@ -67,7 +67,7 @@ The Gerber files that were sent to JLCPCB are not in this repository. They can b
 
 | Folder | Contents |
 | --- | --- |
-| `clock/` | The device firmware: clock face, partial refresh from the FRAM frame buffer, button menus in Romanian or English, setup from a phone over Bluetooth, a week of readings in the FRAM with graphs, readings for Home Assistant (BTHome), ship mode |
+| `clock/` | The device firmware: clock face, partial refresh from the FRAM frame buffer, button menus in Romanian or English, setup from a phone over Bluetooth, a week of readings in the FRAM and years of hourly averages in the RRAM, with graphs, readings for Home Assistant (BTHome), ship mode |
 | `uart_test/` | Bring-up tests for every block of the board |
 | `bootloader_update/` | A one-off application that patches an installed bootloader in place over USB (a faster start, the release key) |
 | `common/` | Board description, MCUboot settings and flash layout shared by all of them; the public half of the release key |
@@ -123,7 +123,7 @@ Off out of the box. Switched on (Settings, Bluetooth: On, or the Home Assistant 
 
 ### History and graphs
 
-Every five minutes the clock stores its readings in the FRAM: temperature, humidity, battery voltage and whether USB power was present. It keeps the last 2048, a little over seven days, and overwrites the oldest. Graphs, the third button on the clock face, show temperature, humidity or the battery over the last 24 hours or 7 days; on the battery graph the time on USB power is shaded.
+Every five minutes the clock stores its readings in the FRAM: temperature, humidity, battery voltage and whether USB power was present. It keeps the last 2048, a little over seven days, and overwrites the oldest. Graphs, the third button on the clock face, show temperature, humidity or the battery over the last 24 hours, 7 days, 30 days or 12 months; on the battery graph the time on USB power is shaded. The first two come from the FRAM, the last two from the hourly archive below.
 
 - Each entry is 8 bytes and carries its own time, so a gap (the clock switched off, the battery empty) stays a gap in the graph. The clock goes on storing the battery voltage while it waits on an empty battery, so the graph shows it recover in the light.
 - `clock/src/fram_map.h` gives every part of the FRAM its place, and the build stops if two of them overlap. An entry is written before the header that counts it, and the header is kept in two copies, so a power cut loses at most the newest entry. The bring-up firmware keeps its data inside the frame area, which the clock redraws anyway.
@@ -132,6 +132,16 @@ Every five minutes the clock stores its readings in the FRAM: temperature, humid
 - Cost: about 1 to 2 ms more per wake (estimated, not measured). Each graph is drawn with a full refresh, about 1.75 s.
 
 ![The temperature graph over the last 7 days, drawn from the made-up week](Images/firmware/en_14_graph_temp_week.png)
+
+As each hour ends, its average, lowest and highest readings go into an archive in the nRF54L15's own RRAM. The 30-day and 12-month graphs draw it: a gray band from the lowest reading to the highest, and a line through the averages (by column of pixels over 30 days, by day over 12 months). The first time, the archive takes in the week the FRAM already holds.
+
+- It lives in the spare firmware slot, which the USB updates never use (they install into the firmware's own slot): 664 KB of 16-byte records, one per hour, 42,495 hours or 4.8 years, and then it overwrites the oldest. The slot's first 4 KB and last 12 KB stay as they are, so the bootloader never takes the archive for an update.
+- A record is one line of the RRAM (its unit of writing) with its own check, and each line is written once in 4.8 years; the RRAM is good for about 10,000 writes of a line. Nothing else keeps track of the archive: the clock reads the hour of every line to find the newest and the oldest, 11 ms with a year of hours in it.
+- Setting the clock back makes it forget the hours that have not happened yet. Switching off as a new clock (`ship`) clears it, and so does erasing the whole chip with a J-Link.
+- Console: `A` prints the end of the archive, `Aall` all of it, `Aclear` empties it, `Ademo` fills it with a made-up year, and `Aupdate` stores the hours that are over, as the start of each hour does.
+- Cost: storing an hour takes about 18 ms, once an hour. Drawing the 12-month graph from a full year of hours takes 150 to 190 ms, before the 1.75 s refresh; the 30-day one about 20 ms.
+
+![The temperature graph over the last 12 months, drawn from the made-up year](Images/firmware/en_23_graph_temp_year.png)
 
 ### Switching off (ship mode)
 

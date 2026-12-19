@@ -17,6 +17,7 @@
 
 #define HISTORY_F_USB      0x01         /* USB power was present */
 #define HISTORY_F_STOPPED  0x02         /* the battery was empty: the clock showed no time */
+#define HISTORY_F_DEMO     0x04         /* made up for the bench (console Hdemo): never archived */
 
 struct history_entry {
 	uint32_t t;             /* UTC, the start of its five minutes */
@@ -33,6 +34,9 @@ int history_add(const struct history_entry *e);
 
 /* No entry yet for the five minutes that utc falls in */
 bool history_due(uint32_t utc);
+
+/* UTC of the newest entry, 0 if none */
+uint32_t history_newest(void);
 
 /* Every entry, oldest first, at most max. Returns how many, or an error. */
 int history_read(struct history_entry *out, int max);
