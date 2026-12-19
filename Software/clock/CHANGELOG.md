@@ -4,6 +4,10 @@ Newest first. `../release.sh` publishes the version in `VERSION` on the update p
 (https://dantudose.github.io/solar-e-ink/update/), with the `en:` and `ro:` lines under its heading as the
 release notes the page shows.
 
+## 1.4.0
+en: Your clock's data on the computer: the new data page (dantudose.github.io/solar-e-ink/data/) reads the hourly archive and the last week of readings over the USB cable, draws them from 24 hours to years and saves them as spreadsheet files.
+ro: Datele ceasului pe calculator: noua pagină de date (dantudose.github.io/solar-e-ink/data/) citește arhiva orară și citirile din ultima săptămână prin cablul USB, le desenează de la 24 de ore la ani întregi și le salvează ca fișiere pentru foi de calcul.
+
 ## 1.3.0
 en: Graphs over 30 days and 12 months: every hour the clock keeps its average, lowest and highest readings, 4.8 years of them, in its own memory. The first time, it takes in the week it already has.
 ro: Grafice pe 30 de zile și 12 luni: la fiecare oră ceasul păstrează media, minimul și maximul citirilor, 4,8 ani dintre ele, în memoria lui. Prima dată preia săptămâna pe care o are deja.

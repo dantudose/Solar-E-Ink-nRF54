@@ -44,6 +44,7 @@
  * hours or 7 days from the history, over 30 days or a year from the archive.
  * Console: H prints the end of the history, Hall all of it, Hclear empties it, Hdemo fills it with a made-up week.
  * A does the same for the archive (Aall, Aclear, Ademo with a made-up year), and Aupdate brings it up to date.
+ * D sends both, for the data page on the website (data_console below).
  *
  * The radio sends the readings at every minute update as a BTHome broadcast (bthome.c) while the
  * display refreshes, if that is switched on in the settings (off out of the box), and runs the setup
@@ -54,6 +55,9 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/base64.h>
+#include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/crc.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
@@ -1216,6 +1220,100 @@ static uint32_t number(const char *p)
 	return v;
 }
 
+/* D: everything the clock has stored, for the data page (dantudose.github.io/solar-e-ink/data/), which
+ * reads it over the USB cable. D<UTC>: only what is from that time on. Lines:
+ *
+ *   #D 1 <firmware> <clock ID> <UTC now> <hours> <entries> <from>   (1: this layout; the counts that follow)
+ *   #A <base64> <CRC>   archive hours, 16 bytes each: UTC of the hour's start (uint32); temperature, its
+ *                       lowest and highest (int16, tenths of a degree, -32768: none); humidity, its lowest
+ *                       and highest (half percent steps, 255: none); battery ((mV - 2500) / 10, 255: none);
+ *                       flags (1: on USB power, 2: battery empty); how many readings it was made from
+ *   #H <base64> <CRC>   history entries, 12 bytes each: UTC (uint32); temperature (int16, tenths of a degree,
+ *                       -32768: none); humidity (int16, tenths of a percent, -1: none); battery (int16, mV,
+ *                       0: none); flags (as above, 4: made up by Hdemo); 0
+ *   #E <hours> <entries>  what was sent
+ *
+ * Little-endian, oldest first; each line's CRC is CRC-16/CCITT-FALSE of its bytes, in hex. The clock ID is
+ * the one in its Bluetooth name.
+ */
+#define DATA_HOURS_PER_LINE   24
+#define DATA_ENTRIES_PER_LINE 32
+
+static void data_line(char kind, const uint8_t *raw, size_t n)
+{
+	static char text[(DATA_HOURS_PER_LINE * 16 + 2) / 3 * 4 + 1];
+	size_t len;
+
+	if (base64_encode((uint8_t *)text, sizeof(text), &len, raw, n) == 0) {
+		printk("#%c %s %04X\n", kind, text, crc16_itu_t(0xFFFF, raw, n));
+	}
+}
+
+static void data_console(const char *arg)
+{
+	static uint8_t raw[MAX(DATA_HOURS_PER_LINE * 16, DATA_ENTRIES_PER_LINE * 12)];
+	uint32_t from = number(arg);
+	int skip = 0, sent_hours = 0, sent_entries = 0, k = 0;
+	char name[5], code[5];
+	struct archive_hour h;
+
+	read_inputs();                          /* the time now (and the history and archive up to date) */
+	int first = archive_find(from), hours = archive_count(), n = history_read(hist, HISTORY_CAPACITY);
+
+	hist_n = MAX(n, 0);
+	while (skip < hist_n && hist[skip].t < from) {
+		skip++;
+	}
+	phone_ids(name, code);
+	printk("#D 1 %s %s %u %d %d %u\n", APP_VERSION_STRING, name, in.time_ok ? in.utc : 0, hours - first, hist_n - skip,
+	       from);
+	for (int i = first; i < hours; i++) {
+		if (!archive_get(i, &h)) {
+			continue;               /* damaged */
+		}
+		uint8_t *p = &raw[k++ * 16];
+
+		sys_put_le32(h.t, p);
+		sys_put_le16((uint16_t)h.temp_c10, p + 4);
+		sys_put_le16((uint16_t)h.temp_min_c10, p + 6);
+		sys_put_le16((uint16_t)h.temp_max_c10, p + 8);
+		p[10] = h.rh_c10 < 0 ? 255 : (uint8_t)(h.rh_c10 / 5);
+		p[11] = h.rh_min_c10 < 0 ? 255 : (uint8_t)(h.rh_min_c10 / 5);
+		p[12] = h.rh_max_c10 < 0 ? 255 : (uint8_t)(h.rh_max_c10 / 5);
+		p[13] = h.mv <= 0 ? 255 : (uint8_t)((h.mv - 2500) / 10);
+		p[14] = h.flags;
+		p[15] = h.readings;
+		sent_hours++;
+		if (k == DATA_HOURS_PER_LINE) {
+			data_line('A', raw, k * 16);
+			k = 0;
+		}
+	}
+	if (k > 0) {
+		data_line('A', raw, k * 16);
+		k = 0;
+	}
+	for (int i = skip; i < hist_n; i++) {
+		uint8_t *p = &raw[k++ * 12];
+
+		sys_put_le32(hist[i].t, p);
+		sys_put_le16((uint16_t)hist[i].temp_c10, p + 4);
+		sys_put_le16((uint16_t)hist[i].rh_c10, p + 6);
+		sys_put_le16((uint16_t)hist[i].mv, p + 8);
+		p[10] = hist[i].flags;
+		p[11] = 0;
+		sent_entries++;
+		if (k == DATA_ENTRIES_PER_LINE) {
+			data_line('H', raw, k * 12);
+			k = 0;
+		}
+	}
+	if (k > 0) {
+		data_line('H', raw, k * 12);
+	}
+	printk("#E %d %d\n", sent_hours, sent_entries);
+}
+
 /* Returns when the screen needs drawing again: the minute changed, USB came or went, a button was
  * pressed, or a command asks for it. *mode says how the next drawing is to be put on the panel.
  */
@@ -1275,6 +1373,9 @@ static void usb_idle(enum present_mode *mode)
 			}
 			if (line[0] == 'A') {
 				archive_console(&line[1]);
+			}
+			if (line[0] == 'D') {
+				data_console(&line[1]);
 			}
 			if (line[0] == 'E') {
 				/* bench: the battery-empty screen, until the next minute brings the clock back */
