@@ -27,7 +27,6 @@
 
 #define STATUS_CENTER_Y   18
 #define TIME_BASELINE     164
-#define TIME12_BASELINE   158           /* the 70 pt digits centred where the 78 pt ones are */
 #define DATE_BASELINE     218
 #define RULE_Y            232
 #define READING_BASELINE  280
@@ -213,10 +212,14 @@ static void format_tenths(int32_t milli, char *text, size_t size)
  * placed by its advance width (not by its ink) the colon and every digit stay where they are from
  * one minute to the next. Without a valid time: a bar in each digit cell.
  */
-#define AMPM_GAP 2                      /* after the last digit cell, which has some blank of its own */
+#define TIME_MID_Y   108                /* middle of the 78 pt digits: the 12-hour ones are centred on it too */
+#define AMPM_GAP     4                  /* after the last digit cell, which has some blank of its own */
+#define TIME_RIGHT   (EPD_W - 12)       /* where the ink may end, as with the 24-hour time */
 
-/* 12-hour time: "6:48 pm". In 70 pt digits, as "12:59 pm" is too wide for the 78 pt ones; the leading 1
- * of 10, 11 and 12 gets a narrow cell of its own, the rest stays in fixed cells.
+/* 12-hour time: "6:48 pm", with am / pm in the readings' font, hanging to the right of the centred h:mm.
+ * In 70 pt digits, as "12:59 pm" is too wide for the 78 pt ones, and even so 10, 11 and 12 o'clock move
+ * left as far as am / pm needs. The leading 1 of 10, 11 and 12 gets a narrow cell of its own, the rest
+ * stays in fixed cells.
  */
 static void draw_time_12h(const char *time)
 {
@@ -226,20 +229,24 @@ static void draw_time_12h(const char *time)
 	const char *ampm = hour < 12 ? "am" : "pm";
 	int lead = h >= 10 ? one->xOffset + one->width + 2 : 0;    /* the usual gap between the digits' ink */
 	int blank = h >= 10 ? one->xOffset : zero->xOffset;     /* left of the first digit's ink */
-	int digits = lead + 3 * zero->xAdvance + colon->xAdvance, x;
+	int right_blank = zero->xAdvance - zero->xOffset - zero->width;
+	int digits = lead + 3 * zero->xAdvance + colon->xAdvance;
+	int baseline = TIME_MID_Y - zero->yOffset / 2, x, ampm_w;
 	char text[8];
 
-	gfx_font(&Roboto_Regular22pt7b);
-	x = (EPD_W - (digits - blank) - AMPM_GAP - gfx_text_width(ampm)) / 2 - blank;      /* centred on the ink */
-	gfx_cursor(x + digits + AMPM_GAP, TIME12_BASELINE);
+	gfx_font(&Roboto_Regular17pt_ro);
+	ampm_w = gfx_text_width(ampm);
+	x = (EPD_W - (digits - blank - right_blank)) / 2 - blank;          /* the digits' ink centred */
+	x = MIN(x, TIME_RIGHT - digits - AMPM_GAP - ampm_w);            /* unless am / pm would not fit */
+	gfx_cursor(x + digits + AMPM_GAP, baseline);
 	gfx_print(ampm);
 	gfx_font(f);
 	if (lead) {
-		gfx_cursor(x, TIME12_BASELINE);
+		gfx_cursor(x, baseline);
 		gfx_print("1");
 	}
 	snprintf(text, sizeof(text), "%d:%s", h % 10, time + 3);
-	gfx_cursor(x + lead, TIME12_BASELINE);
+	gfx_cursor(x + lead, baseline);
 	gfx_print(text);
 }
 

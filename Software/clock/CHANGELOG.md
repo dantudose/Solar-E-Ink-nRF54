@@ -4,6 +4,10 @@ Newest first. `../release.sh` publishes the version in `VERSION` on the update p
 (https://dantudose.github.io/solar-e-ink/update/), with the `en:` and `ro:` lines under its heading as the
 release notes the page shows.
 
+## 1.2.1
+en: 12-hour time: the hours and minutes are centred, with a smaller am / pm next to them.
+ro: Ora în format de 12 ore: orele și minutele sunt centrate, cu am / pm mai mic lângă ele.
+
 ## 1.2.0
 en: 12-hour time: choose 24 h or 12 h in Settings, next to the time, or on the phone setup page. With 12 h the clock shows "6:48 pm".
 ro: Ora în format de 12 ore: alegeți 24 h sau 12 h în Setări, lângă oră, sau pe pagina de setare de pe telefon. În formatul de 12 ore ceasul arată „6:48 pm”.
