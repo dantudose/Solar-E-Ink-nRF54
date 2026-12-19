@@ -7,7 +7,8 @@
 #
 # It builds the clock from scratch, signed with the project's key (~/.solar-eink-keys/signing-key.pem, never
 # in the repository), checks the image with the update page's own code (smp.js, in Node) against the public
-# key (common/signing_key_public.pem), and puts it with firmware.json into the site's working copy.
+# key (common/signing_key_public.pem), and puts it with firmware.json into the site's working copy. The
+# release it replaces stays there as the previous version, which the page offers to go back to.
 # Nothing is committed or pushed. SITE=<folder> picks another working copy of the site.
 set -e
 HERE="${0:A:h}"
@@ -54,9 +55,22 @@ console.log(`checked with the page's code: version ${info.version}, signature va
 JS
 
 FILE="clock-$VER.signed.bin"
-rm -f "$PAGE"/clock*.signed.bin
+# The release being replaced stays on the page as the previous version (the page offers to go back to it);
+# anything older goes.
+PREV=$(node -e '
+  const fs = require("fs"), dir = process.argv[1];
+  try {
+    const m = JSON.parse(fs.readFileSync(dir + "/firmware.json", "utf8"));
+    if (m.version && m.file && fs.existsSync(dir + "/" + m.file)) console.log(m.version + " " + m.file + " " + m.date);
+  } catch (e) {}' "$PAGE")
+PREV_VER=${PREV%% *}; PREV_FILE=${${PREV#* }%% *}; PREV_DATE=${PREV##* }
+for f in "$PAGE"/clock*.signed.bin(N); do
+  [[ -n "$PREV" && ${f:t} == "$PREV_FILE" ]] || rm -f "$f"
+done
 cp "$IMG" "$PAGE/$FILE"
 json() { local s=${1//\\/\\\\}; print -r -- "${s//\"/\\\"}"; }
+PREVIOUS=""
+[[ -z "$PREV" ]] || PREVIOUS=$',\n  "previous": { "version": "'$PREV_VER'", "file": "'$PREV_FILE'", "date": "'$PREV_DATE'" }'
 cat > "$PAGE/firmware.json" <<JSON
 {
   "version": "$VER",
@@ -65,12 +79,12 @@ cat > "$PAGE/firmware.json" <<JSON
   "notes": {
     "en": "$(json "$EN")",
     "ro": "$(json "$RO")"
-  }
+  }$PREVIOUS
 }
 JSON
 cat <<DONE
 
-Release $VER is in $PAGE ($FILE, firmware.json).
+Release $VER is in $PAGE ($FILE, firmware.json)${PREV:+; the previous version stays: $PREV_FILE}.
 Look at it (cd "$SITE" && npm run dev), then publish:
   git -C "$REPO" add Software && git -C "$REPO" commit -m "Clock firmware $VER" && git -C "$REPO" tag -a v$VER -m "Clock firmware $VER" && git -C "$REPO" push --follow-tags
   git -C "$SITE" add public/solar-e-ink/update && git -C "$SITE" commit -m "Solar E-Ink clock firmware $VER" && git -C "$SITE" push
