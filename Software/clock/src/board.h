@@ -22,6 +22,11 @@ uint8_t board_button_presses(void);
 uint32_t board_button_held_ms(int button);  /* how long the button has been held down; 0 = it is up */
 void board_button_inject(uint8_t mask);     /* bench: as if these buttons had been pressed */
 int board_vbat_mv(int32_t *mv);             /* battery terminal voltage */
+/* The solar charger: is its switch to the battery closed (BATT_CONN), and is its converter switching
+ * (BATT_CHG, watched for up to 600 ms). It stops at its end-of-charge voltage. On battery it also reads
+ * switching in the dark (measured 2026-12-11): the line does not show whether energy comes in.
+ */
+int board_charger(bool *connected, bool *switching);
 
 /* Tell the wake timer we are done. On battery the 3.3 V rail drops and this never returns;
  * with USB plugged in the rail is held on and it returns.

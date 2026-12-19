@@ -78,7 +78,7 @@ enum { T_NOT_SET, T_INFO, T_SETTINGS_BUTTON, T_GRAPHS, T_OK, T_DONE,
        T_OFF, T_CANCEL, T_OFF_QUESTION, T_OFF_TITLE, T_OFF_KEEPS, T_OFF_HINT_1, T_OFF_HINT_2, T_WELCOME_HINT,
        T_BLUETOOTH, T_SWITCHED_OFF, T_SWITCHED_ON,
        T_DAY, T_WEEK, T_TEMP_SHORT, T_RH_SHORT, T_TEMPERATURE, T_HUMIDITY, T_LAST_DAY, T_LAST_WEEK,
-       T_NO_DATA, T_NO_DATA_HINT, T_COUNT };
+       T_NO_DATA, T_NO_DATA_HINT, T_CHARGER_CHARGING, T_CHARGER_FULL, T_CHARGER_DISCONNECTED, T_COUNT };
 
 static const char *const texts[LANG_COUNT][T_COUNT] = {
 	[LANG_RO] = {
@@ -92,6 +92,7 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"Bluetooth", "Oprit", "Pornit",
 		"24 h", "7 zile", "Temp.", "Umid.", "Temperatură", "Umiditate", "ultimele 24 de ore", "ultimele 7 zile",
 		"Fără date", "O citire la fiecare 5 minute",
+		"Regulator: baterie conectată, activ", "Regulator: baterie conectată, plină", "Regulator: baterie deconectată",
 	},
 	[LANG_EN] = {
 		"Time is not set", "Info", "Setup", "Graphs", "OK", "Done",
@@ -104,6 +105,7 @@ static const char *const texts[LANG_COUNT][T_COUNT] = {
 		"Bluetooth", "Off", "On",
 		"24 h", "7 days", "Temp.", "Humid.", "Temperature", "Humidity", "last 24 hours", "last 7 days",
 		"No readings", "One reading every 5 minutes",
+		"Charger: battery connected, charging", "Charger: battery connected, full", "Charger: battery disconnected",
 	},
 };
 static const char *const language_name[LANG_COUNT] = { "Română", "English" };  /* each in its own language */
@@ -155,6 +157,45 @@ static void battery(int x, int y, int level)
 	if (fill > 0) {
 		gfx_fill_rect(x + 3, y + 3, fill, 11);
 	}
+}
+
+/* Is the centre of pixel (px, py) of the bolt's 12 x 16 box inside the bolt? Corners in half pixels. */
+static bool in_bolt(int px, int py)
+{
+	static const int8_t c[][2] = { { 12, 0 }, { 2, 18 }, { 10, 18 }, { 7, 31 }, { 22, 11 }, { 14, 11 }, { 20, 0 } };
+	int x = 2 * px + 1, y = 2 * py + 1;
+	bool in = false;
+
+	for (size_t i = 0, j = ARRAY_SIZE(c) - 1; i < ARRAY_SIZE(c); j = i++) {
+		if ((c[i][1] > y) != (c[j][1] > y) &&
+		    ((x - c[i][0]) * (c[j][1] - c[i][1]) < (c[j][0] - c[i][0]) * (y - c[i][1])) == (c[j][1] > c[i][1])) {
+			in = !in;
+		}
+	}
+	return in;
+}
+
+/* A lightning bolt over the battery symbol at x, y: white with a black edge, so that it shows on the
+ * filled and on the empty part of the battery alike
+ */
+static void bolt(int x, int y)
+{
+	for (int pass = 0; pass < 2; pass++) {
+		gfx_ink(pass == 0);
+		for (int py = -1; py <= 16; py++) {
+			for (int px = -1; px <= 12; px++) {
+				bool hit = in_bolt(px, py);
+
+				for (int d = 0; pass == 0 && d < 9 && !hit; d++) {
+					hit = in_bolt(px + d % 3 - 1, py + d / 3 - 1);
+				}
+				if (hit) {
+					gfx_pixel(x + 9 + px, y + 1 + py);
+				}
+			}
+		}
+	}
+	gfx_ink(1);
 }
 
 /* One decimal, rounded half away from zero */
@@ -268,6 +309,7 @@ void ui_draw_clock(uint8_t *frame, const struct ui_clock *d)
 	right_aligned_centered(text, EPD_W - 62, STATUS_CENTER_Y);
 	battery(EPD_W - 50, STATUS_CENTER_Y - 8, level);
 	if (d->usb) {
+		bolt(EPD_W - 50, STATUS_CENTER_Y - 8);
 		gfx_bitmap(EPD_W - 150, STATUS_CENTER_Y - 9, USB_BADGE_BITMAP, USB_BADGE_WIDTH, USB_BADGE_HEIGHT);
 	}
 	if (d->bluetooth) {
@@ -371,38 +413,44 @@ void ui_draw_details(uint8_t *frame, const struct ui_details *d)
 	gfx_clear();
 	title(T_DETAILS, 76);
 
-	caption(T_BATTERY, 130);
+	caption(T_BATTERY, 124);
 	if (d->battery_ok) {
 		snprintf(text, sizeof(text), "%d.%02d V   %d%%", (int)(d->battery_mv / 1000),
 			 (int)(d->battery_mv % 1000) / 10, CLAMP(d->battery_level, 0, 100));
 	} else {
 		snprintf(text, sizeof(text), "--");
 	}
-	value(text, 130);
+	value(text, 124);
+	if (d->charger != UI_CHARGER_UNKNOWN) {
+		gfx_font(&Roboto_Regular9pt_ro);        /* the solar charger, small, under the battery */
+		value(T(d->charger == UI_CHARGER_CHARGING ? T_CHARGER_CHARGING :
+			d->charger == UI_CHARGER_FULL ? T_CHARGER_FULL : T_CHARGER_DISCONNECTED), 146);
+		gfx_font(&Roboto_Regular17pt_ro);
+	}
 
-	caption(T_TEMP_TODAY, 172);
+	caption(T_TEMP_TODAY, 180);
 	if (d->range_ok) {
 		format_tenths(d->temp_min_milli, low, sizeof(low));
 		format_tenths(d->temp_max_milli, high, sizeof(high));
 		snprintf(text, sizeof(text), "%s ... %s", low, high);
-		print_degrees(text, EPD_W - MARGIN - degrees_width(text), 172);
+		print_degrees(text, EPD_W - MARGIN - degrees_width(text), 180);
 	} else {
-		value("--", 172);
+		value("--", 180);
 	}
 
-	caption(T_RH_TODAY, 214);
+	caption(T_RH_TODAY, 216);
 	if (d->range_ok) {
 		snprintf(text, sizeof(text), "%d ... %d%%", d->rh_min, d->rh_max);
 	} else {
 		snprintf(text, sizeof(text), "--");
 	}
-	value(text, 214);
+	value(text, 216);
 
-	caption(T_FIRMWARE, 256);
-	value(d->version, 256);
+	caption(T_FIRMWARE, 252);
+	value(d->version, 252);
 	gfx_font(&Roboto_Regular9pt_ro);        /* the build date, small, under the version */
 	snprintf(text, sizeof(text), "%d %s %d", d->build_day, month_name(d->build_mon, lang), d->build_year);
-	value(text, 284);
+	value(text, 278);
 }
 
 /* ---------------------------------------------------------------- settings */

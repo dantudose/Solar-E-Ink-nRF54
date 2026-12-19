@@ -606,6 +606,14 @@ static void draw_screen(enum screen scr, const struct ui_settings *set)
 			.rh_min = st.rh_min, .rh_max = st.rh_max, .version = APP_VERSION_STRING,
 		};
 
+		bool connected, switching;
+		int64_t t0 = k_uptime_get();
+
+		if (board_charger(&connected, &switching) == 0) {
+			d.charger = !connected ? UI_CHARGER_DISCONNECTED : switching ? UI_CHARGER_CHARGING : UI_CHARGER_FULL;
+			LOG("charger: battery %s, converter %s (%lld ms)\n", connected ? "connected" : "disconnected",
+			    switching ? "switching" : "stopped", k_uptime_get() - t0);
+		}
 		local_from_utc(BUILD_UNIX_TIME, st.tz_std_hours, st.dst_rule, &built);
 		d.build_year = built.year;
 		d.build_mon = built.mon;

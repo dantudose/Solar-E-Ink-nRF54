@@ -42,9 +42,15 @@ struct ui_details {
 	bool range_ok;                          /* today's lowest and highest readings */
 	int32_t temp_min_milli, temp_max_milli;
 	int rh_min, rh_max;                     /* percent */
+	int charger;                            /* enum ui_charger */
 	const char *version;                    /* firmware version, "1.0.0" (clock/VERSION) */
 	int build_year, build_mon, build_day;   /* firmware date */
 };
+
+/* The solar charger's status lines: not read, its switch to the battery open, its converter switching
+ * (charging), or stopped for 600 ms (at its end-of-charge voltage: full)
+ */
+enum ui_charger { UI_CHARGER_UNKNOWN, UI_CHARGER_DISCONNECTED, UI_CHARGER_CHARGING, UI_CHARGER_FULL };
 
 void ui_draw_details(uint8_t *frame, const struct ui_details *d);
 

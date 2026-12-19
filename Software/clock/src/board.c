@@ -19,6 +19,8 @@ const struct gpio_dt_spec board_fram_cs = GPIO_DT_SPEC_GET(PINS, fram_cs_gpios);
 static const struct gpio_dt_spec bat_meas_en = GPIO_DT_SPEC_GET(PINS, bat_meas_en_gpios);
 static const struct gpio_dt_spec tpl_done = GPIO_DT_SPEC_GET(PINS, tpl_done_gpios);
 static const struct gpio_dt_spec usb_det = GPIO_DT_SPEC_GET(PINS, usb_det_gpios);
+static const struct gpio_dt_spec batt_conn = GPIO_DT_SPEC_GET(PINS, batt_conn_gpios);
+static const struct gpio_dt_spec chg = GPIO_DT_SPEC_GET(PINS, chg_gpios);
 static const struct gpio_dt_spec buttons[] = {
 	GPIO_DT_SPEC_GET(DT_ALIAS(sw0), gpios),
 	GPIO_DT_SPEC_GET(DT_ALIAS(sw1), gpios),
@@ -120,6 +122,32 @@ bool board_init(void)
 bool board_usb_present(void)
 {
 	return gpio_pin_get_dt(&usb_det) == 1;
+}
+
+/* The solar charger's (SPV1050) open-drain status lines. The board has no pull-ups on them: the internal
+ * ones are switched on only for the reading (a line held low draws about 0.25 mA through its pull-up).
+ */
+int board_charger(bool *connected, bool *switching)
+{
+	int err = gpio_pin_configure_dt(&batt_conn, GPIO_INPUT);
+
+	err = err ? err : gpio_pin_configure_dt(&chg, GPIO_INPUT);
+	if (err == 0) {
+		k_busy_wait(100);                       /* let the pull-ups lift the lines */
+		*connected = gpio_pin_get_dt(&batt_conn) == 1;
+		*switching = false;
+		/* until the converter is seen switching, for at most 600 ms: longer than the pause in which it samples
+		 * the panel (0.3 .. 0.5 s every 12 .. 20 s) and than its pauses between bursts on a weak input
+		 */
+		for (int i = 0; i < 2400 && !*switching; i++) {
+			*switching = gpio_pin_get_dt(&chg) == 1;
+			k_busy_wait(250);
+		}
+	}
+	/* not the _dt call: it would keep the pull-up from the devicetree flags */
+	gpio_pin_configure(batt_conn.port, batt_conn.pin, GPIO_DISCONNECTED);
+	gpio_pin_configure(chg.port, chg.pin, GPIO_DISCONNECTED);
+	return err;
 }
 
 uint8_t board_buttons(void)
